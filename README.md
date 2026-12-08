@@ -1,2 +1,125 @@
-# monitoramento-consumo-kaggle
-Monitoramento de consumo - Kaggle (CPU, RAM e GPU): extensão do Chrome que mostra o uso ao vivo das suas sessões e quanto resta da cota semanal.
+# Monitoramento de consumo - Kaggle (CPU, RAM e GPU)
+
+Extensão do Google Chrome que mostra, na barra do navegador, **quanto você já gastou e quanto ainda resta** da cota de GPU/TPU do Kaggle, e o **uso ao vivo de CPU, RAM e GPU** das suas sessões, mesmo com todas as abas do Kaggle fechadas.
+
+![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-1a73e8)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
+![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
+![CI](https://github.com/paulotavaresanalytics/monitoramento-consumo-kaggle/actions/workflows/ci.yml/badge.svg)
+
+> **Status: v0.1 (em validação).** Cada chamada que a extensão usa foi testada manualmente na página do Kaggle. O que ainda falta é rodar tudo **como extensão carregada no Chrome** (principalmente o envio dos cookies do Kaggle pelo service worker). Veja [Status e limitações](#status-e-limitações).
+
+## O que ela mostra
+
+| Dado                                                 | Origem                | Observação                                                                |
+| ---------------------------------------------------- | --------------------- | ------------------------------------------------------------------------- |
+| Horas de GPU e TPU **restantes na semana**           | API interna do Kaggle | Atualiza a cada 30 s; o contador sobe em tempo real durante uma sessão    |
+| Quando a cota **reinicia**                           | API interna do Kaggle | Mostrado com contagem regressiva                                          |
+| **CPU, RAM e GPU ao vivo** de cada sessão interativa | Firestore do Kaggle   | Funciona sem nenhuma aba aberta. CPU em % somada dos núcleos (teto 400%)  |
+| **Sessões ativas** (interativas e commits)           | API interna do Kaggle | Título, acelerador, tempo de execução e tempo até cair por ociosidade     |
+| **Limites simultâneos** (ex.: GPU interativa 1 de 1) | API interna do Kaggle | CPU 5+5, GPU 1+2, TPU 1+1                                                 |
+| **CPU na semana** (estimativa)                       | Calculado             | Kaggle não tem cota de CPU; soma commits + sessões interativas observadas |
+
+O ícone da extensão exibe as horas de GPU que restam (verde, âmbar ou vermelho conforme a proporção).
+
+## Instalação (desenvolvimento)
+
+Pré-requisitos: Node.js 20+ e Google Chrome 116+.
+
+```bash
+git clone https://github.com/paulotavaresanalytics/monitoramento-consumo-kaggle.git
+cd monitoramento-consumo-kaggle
+npm ci
+npm run build
+```
+
+1. Abra `chrome://extensions` e ative o **Modo do desenvolvedor**.
+2. Clique em **Carregar sem compactação** e escolha a pasta `dist/`.
+3. Esteja **logado no Kaggle** neste mesmo Chrome. Clique no ícone da extensão.
+
+Para desenvolver com recarga automática: `npm run dev` e carregue `dist/` do mesmo jeito.
+
+## Desenvolvimento no GitHub Codespaces
+
+O repositório tem um `devcontainer` pronto (Node 22, extensões de ESLint/Prettier, dependências instaladas). Abra em **Code → Codespaces → Create codespace** e rode:
+
+```bash
+npm run typecheck && npm run lint && npm test && npm run build
+```
+
+O Chrome não roda dentro do Codespace. Para testar a extensão de verdade, rode `npm run package`, baixe o `.zip` gerado e carregue-o no seu Chrome local.
+
+## Scripts
+
+| Comando                           | O que faz                                                    |
+| --------------------------------- | ------------------------------------------------------------ |
+| `npm run dev`                     | Servidor de desenvolvimento com recarga                      |
+| `npm run build`                   | Checagem de tipos + build de produção em `dist/`             |
+| `npm test`                        | Testes unitários (Vitest)                                    |
+| `npm run lint` / `npm run format` | ESLint / Prettier                                            |
+| `npm run icons`                   | Regera os ícones (Pillow)                                    |
+| `npm run package`                 | Gera `monitoramento-consumo-kaggle.zip` pronto para carregar |
+
+## Como funciona
+
+```text
+┌───────────────┐  30 s   ┌──────────────────┐   POST /api/i/…    ┌──────────────┐
+│ chrome.alarms │ ──────▶ │  service worker  │ ─────────────────▶ │  kaggle.com  │
+└───────────────┘         │  (refresh.ts)    │ ◀───────────────── │  (cota,      │
+                          │                  │                    │   sessões)   │
+                          │                  │   token → Firebase │              │
+                          │                  │ ─────────────────▶ │  Firestore   │
+                          └───────┬──────────┘ ◀───────────────── │ ResourceUsage│
+                                  │                               └──────────────┘
+                     chrome.storage.local (snapshot)
+                                  │
+                    ┌─────────────┴─────────────┐
+                    ▼                           ▼
+              badge do ícone                 popup
+```
+
+- **Sem servidor próprio e sem telemetria.** A extensão só conversa com `kaggle.com` e com o Firebase/Google que o próprio Kaggle usa.
+- **Detalhes técnicos:** [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), [`docs/API-KAGGLE.md`](docs/API-KAGGLE.md) e [`docs/LIMITES.md`](docs/LIMITES.md).
+
+### Estrutura
+
+```text
+src/
+  background/   service worker, atualização periódica e badge
+  kaggle/       cliente da API, Firestore, parsing e cálculo semanal (puro, testado)
+  popup/        interface (HTML, CSS e TypeScript sem framework)
+  shared/       formatação e armazenamento
+tests/          testes unitários
+docs/           arquitetura, API do Kaggle, limites
+scripts/        gerador de ícones
+.devcontainer/  ambiente do Codespaces
+```
+
+## Stack
+
+TypeScript (strict) · Vite + [CRXJS](https://crxjs.dev) · Manifest V3 · Vitest · ESLint + Prettier · GitHub Actions. Sem framework de interface: o popup usa DOM puro, sem `innerHTML`.
+
+## Privacidade e segurança
+
+- **Permissões mínimas:** `alarms`, `storage`, `cookies` e acesso a `kaggle.com`, `identitytoolkit.googleapis.com` e `firestore.googleapis.com`. Nada de `<all_urls>`, abas ou histórico.
+- **Tokens só na memória:** o login do Firebase usado para ler o CPU/RAM fica em `chrome.storage.session` (memória do navegador, apagada ao fechar o Chrome), expira em 50 min e é descartado quando a sessão termina. **Nunca é gravado em disco nem enviado a terceiros.**
+- **Cookies:** a extensão lê apenas o cookie `XSRF-TOKEN` do Kaggle (exigência da API interna) e usa o seu login já existente. Ela não vê nem guarda senha.
+- Dá para desligar a leitura ao vivo e a estimativa semanal no próprio popup.
+- Veja [`SECURITY.md`](SECURITY.md) para reportar problemas.
+
+## Status e limitações
+
+- **Rotas não documentadas.** Tudo vem de endpoints internos do Kaggle (`/api/i/…`) e de um documento do Firestore usado pelo editor. Eles **podem mudar sem aviso**, e a extensão pode parar de funcionar até ser atualizada. O projeto **não é afiliado ao Kaggle nem ao Google**, e o uso é por sua conta. Confira os termos de uso do Kaggle.
+- **Commits não têm CPU/RAM ao vivo.** O Kaggle só publica esse uso para sessões interativas.
+- **Não há limite diário.** O Kaggle tem cota **semanal** de GPU (30 h) e TPU (20 h); CPU não tem cota.
+- **CPU semanal é estimativa.** Sessões interativas só entram depois que a extensão as viu.
+- **Ainda não validado como extensão instalada:** o envio do cookie de sessão (`SameSite=Strict`) pelo service worker. Se falhar, a alternativa é injetar um script na página do Kaggle (veja [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md)).
+- O valor ao vivo da cota é aproximado e é corrigido quando a sessão termina.
+
+## Contribuindo
+
+Veja [`CONTRIBUTING.md`](CONTRIBUTING.md). Issues e PRs são bem-vindos, em especial relatos de que alguma rota mudou.
+
+## Licença
+
+[MIT](LICENSE)
