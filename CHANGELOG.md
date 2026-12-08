@@ -11,6 +11,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ### Adicionado
 
+- Cartão **Acumulado da semana**: gráficos separados de CPU e RAM acumuladas por dia e lista por notebook com o número de execuções e o % da meta semanal.
+- Opção de **meta semanal** (horas de sessão com a máquina cheia, padrão 100 h).
+- Cores próprias para CPU (verde-azulado) e RAM (roxo), diferentes das de GPU/TPU.
 - Gráfico de CPU e RAM ao vivo com os últimos ~20 minutos (histórico em `chrome.storage.local`).
 - Idade da última leitura de cada sessão, com aviso de "leitura antiga" acima de 5 minutos.
 - Logs de status e de erro do service worker no console (`[kaggle-monitor]`).

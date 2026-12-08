@@ -2,6 +2,7 @@ import { fetchCommitRuns, fetchMyKernelIds, fetchQuota, fetchSessions } from '..
 import { toSnapshotError } from '../kaggle/client';
 import { fetchResourceUsage, forgetCredentialsExcept } from '../kaggle/firebase';
 import { updateHistory } from '../kaggle/history';
+import { updateLedger } from '../kaggle/ledger';
 import type { CommitRun, ResourceUsage, Snapshot } from '../kaggle/types';
 import { estimateWeeklyCpu, updateInteractiveLog, weekWindow } from '../kaggle/weekly-cpu';
 import { getSettings, getStored, setStored } from '../shared/storage';
@@ -68,6 +69,10 @@ async function run(): Promise<Snapshot> {
       );
     }
     await setStored('history', updateHistory((await getStored('history')) ?? {}, usage));
+    await setStored(
+      'ledger',
+      updateLedger((await getStored('ledger')) ?? {}, sessions, usage, now),
+    );
     await forgetCredentialsExcept(settings.liveUsage ? interactive.map((s) => s.kernelRunId) : []);
 
     const window = weekWindow(quota.refreshAt);

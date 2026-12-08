@@ -3,6 +3,9 @@ import { el, svgEl } from './dom';
 export const COLORS = {
   navy: '#1f2d52',
   amber: '#f2a623',
+  /** CPU e RAM têm cores próprias para não se confundir com GPU/TPU (azul e âmbar). */
+  cpu: '#0f9d8a',
+  ram: '#8a4fd3',
   track: '#e6eaf2',
   grid: '#dfe5ef',
   text: '#6b7488',
@@ -150,7 +153,10 @@ export interface AreaSeries {
 }
 
 /** Áreas sobrepostas (0 a 100%); devolve `null` com menos de 2 pontos. */
-export function areaChart(series: AreaSeries[]): SVGSVGElement | null {
+export function areaChart(
+  series: AreaSeries[],
+  label = 'Uso recente de CPU e RAM',
+): SVGSVGElement | null {
   const count = Math.max(0, ...series.map((s) => s.values.length));
   if (count < 2) return null;
   const height = 110;
@@ -164,7 +170,7 @@ export function areaChart(series: AreaSeries[]): SVGSVGElement | null {
     viewBox: `0 0 ${WIDTH} ${height}`,
     width: '100%',
     role: 'img',
-    'aria-label': 'Uso recente de CPU e RAM',
+    'aria-label': label,
   });
   for (const fraction of [0, 0.5, 1]) {
     const lineY = top + plotHeight * (1 - fraction);

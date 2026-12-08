@@ -22,10 +22,14 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-export function bar(percent: number, tone: '' | 'ok' | 'warn' | 'bad' = ''): HTMLElement {
+export function bar(
+  percent: number,
+  tone: '' | 'ok' | 'warn' | 'bad' = '',
+  kind: '' | 'cpu' | 'ram' = '',
+): HTMLElement {
   const fill = el('span');
   fill.style.width = `${Math.min(100, Math.max(0, percent)).toFixed(1)}%`;
-  const track = el('div', { className: `bar ${tone}`.trim() }, fill);
+  const track = el('div', { className: `bar ${kind} ${tone}`.replace(/\s+/g, ' ').trim() }, fill);
   track.setAttribute('role', 'progressbar');
   track.setAttribute('aria-valuenow', String(Math.round(percent)));
   track.setAttribute('aria-valuemin', '0');

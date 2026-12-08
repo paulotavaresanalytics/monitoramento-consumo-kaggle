@@ -1,4 +1,5 @@
 import { CPU_CORES } from '../kaggle/history';
+import { summarizeWeek, type Ledger } from '../kaggle/ledger';
 import type {
   HistoryPoint,
   ResourceUsage,
@@ -13,6 +14,8 @@ import {
   formatBytes,
   formatClock,
   formatDuration,
+  formatGbHours,
+  formatPercent,
   ratioPercent,
 } from '../shared/format';
 import {
@@ -35,6 +38,7 @@ const STALE_SECONDS = 5 * 60;
 const app = document.getElementById('app') as HTMLElement;
 let snapshot: Snapshot | undefined;
 let history: Record<string, HistoryPoint[]> = {};
+let ledger: Ledger = {};
 let settings: Settings = DEFAULT_SETTINGS;
 
 const secondsSince = (iso: string) => (Date.now() - new Date(iso).getTime()) / 1000;
@@ -88,9 +92,9 @@ function usageRows(usage: ResourceUsage, hasAccelerator: boolean): HTMLElement[]
     );
   const rows = [
     line('CPU', `${Math.round(usage.cpuPct)}% de ${CPU_CORES * 100}%`),
-    bar(cpuPercent, usageTone(cpuPercent)),
+    bar(cpuPercent, usageTone(cpuPercent), 'cpu'),
     line('RAM', `${formatBytes(usage.ramBytes)} de ${formatBytes(usage.ramLimitBytes)}`),
-    bar(ramPercent, usageTone(ramPercent)),
+    bar(ramPercent, usageTone(ramPercent), 'ram'),
   ];
   if (hasAccelerator) {
     const gpuMemory = ratioPercent(usage.gpuMemoryBytes, usage.gpuMemoryLimitBytes);
@@ -160,7 +164,7 @@ function sessionBlock(session: SessionInfo, usage: ResourceUsage | null | undefi
   return block;
 }
 
-function toggle(label: string, key: keyof Settings): HTMLElement {
+function toggle(label: string, key: 'liveUsage' | 'weeklyCpu'): HTMLElement {
   const input = el('input', { type: 'checkbox' });
   input.checked = settings[key];
   input.addEventListener('change', () => {
@@ -245,8 +249,8 @@ function liveCard(s: Snapshot): HTMLElement {
     .find((id) => (history[id]?.length ?? 0) > 1);
   const points = firstId ? (history[firstId] ?? []) : [];
   const chart = areaChart([
-    { color: COLORS.navy, values: points.map((p) => p.ramPct) },
-    { color: COLORS.amber, values: points.map((p) => p.cpuPct) },
+    { color: COLORS.ram, values: points.map((p) => p.ramPct) },
+    { color: COLORS.cpu, values: points.map((p) => p.cpuPct) },
   ]);
   if (chart) {
     live.append(
@@ -254,8 +258,8 @@ function liveCard(s: Snapshot): HTMLElement {
       el(
         'div',
         { className: 'legend' },
-        legendItem(COLORS.amber, 'CPU'),
-        legendItem(COLORS.navy, 'RAM'),
+        legendItem(COLORS.cpu, 'CPU'),
+        legendItem(COLORS.ram, 'RAM'),
       ),
     );
   } else if (s.sessions.some((x) => x.type === 'INTERACTIVE')) {
@@ -295,6 +299,102 @@ function weekCard(s: Snapshot): HTMLElement | null {
   return week;
 }
 
+function accumulatedCard(s: Snapshot): HTMLElement | null {
+  const window = s.quota ? weekWindow(s.quota.refreshAt) : null;
+  if (!window) return null;
+  const summary = summarizeWeek(ledger, window.start, window.end, settings.weeklyGoalHours);
+  const acc = card('Acumulado da semana');
+
+  const chartBlock = (
+    title: string,
+    color: string,
+    percent: number,
+    values: number[],
+    label: string,
+  ) => {
+    const chart = areaChart([{ color, values }], label);
+    const block = el(
+      'div',
+      {},
+      el(
+        'div',
+        { className: 'row' },
+        el('span', { textContent: title }),
+        el('span', { className: 'muted', textContent: `${formatPercent(percent)} da meta` }),
+      ),
+    );
+    if (chart) block.append(chart);
+    return block;
+  };
+  acc.append(
+    chartBlock(
+      'CPU acumulada',
+      COLORS.cpu,
+      summary.cpuPercent,
+      summary.daily.map((d) => d.cpuPercent),
+      'CPU acumulada na semana',
+    ),
+    chartBlock(
+      'RAM acumulada',
+      COLORS.ram,
+      summary.ramPercent,
+      summary.daily.map((d) => d.ramPercent),
+      'RAM acumulada na semana',
+    ),
+  );
+
+  if (summary.notebooks.length === 0) {
+    acc.append(
+      el('div', {
+        className: 'muted',
+        textContent:
+          'Nada medido nesta semana. Só sessões interativas abertas com o Chrome ligado entram.',
+      }),
+    );
+  }
+  for (const nb of summary.notebooks) {
+    acc.append(
+      el(
+        'div',
+        { className: 'nb-row' },
+        el('div', { className: 'title', textContent: nb.title, title: nb.title }),
+        el('div', {
+          className: 'muted',
+          textContent: `${nb.runs} ${nb.runs === 1 ? 'execução' : 'execuções'} · CPU ${formatDuration(nb.cpuCoreSeconds)} de núcleo (${formatPercent(nb.cpuPercent)} da meta) · RAM ${formatGbHours(nb.ramByteSeconds)} (${formatPercent(nb.ramPercent)})`,
+        }),
+        bar(nb.cpuPercent, '', 'cpu'),
+        bar(nb.ramPercent, '', 'ram'),
+      ),
+    );
+  }
+  acc.append(
+    el('div', {
+      className: 'muted',
+      textContent: `Meta: ${settings.weeklyGoalHours} h de sessão com a máquina cheia (${CPU_CORES} núcleos e toda a RAM). Soma dias e execuções anteriores da semana.`,
+    }),
+  );
+  return acc;
+}
+
+function goalInput(): HTMLElement {
+  const input = el('input', { type: 'number' });
+  input.min = '1';
+  input.max = '10000';
+  input.value = String(settings.weeklyGoalHours);
+  input.addEventListener('change', () => {
+    const hours = Math.round(Number(input.value));
+    if (!Number.isFinite(hours) || hours < 1) return;
+    settings = { ...settings, weeklyGoalHours: Math.min(10_000, hours) };
+    void setStored('settings', settings);
+  });
+  return el(
+    'label',
+    { className: 'goal' },
+    el('span', { textContent: 'Meta semanal (horas de sessão)' }),
+    input,
+  );
+}
+
 function render(): void {
   const s = snapshot;
   const scrollTop = document.body.scrollTop || document.documentElement.scrollTop;
@@ -332,6 +432,9 @@ function render(): void {
   } else {
     children.push(...quotaCards(s), liveCard(s));
 
+    const accumulated = accumulatedCard(s);
+    if (accumulated) children.push(accumulated);
+
     const week = weekCard(s);
     if (week) children.push(week);
 
@@ -354,6 +457,7 @@ function render(): void {
       'Opções',
       toggle('CPU/RAM/GPU ao vivo (usa o login do Firebase do Kaggle)', 'liveUsage'),
       toggle('Estimar CPU da semana (uma chamada por notebook)', 'weeklyCpu'),
+      goalInput(),
     ),
     el(
       'footer',
@@ -376,6 +480,7 @@ async function init(): Promise<void> {
   settings = await getSettings();
   snapshot = await getStored('snapshot');
   history = (await getStored('history')) ?? {};
+  ledger = (await getStored('ledger')) ?? {};
   render();
   requestRefresh();
 
@@ -385,6 +490,7 @@ async function init(): Promise<void> {
     if (changes.history) {
       history = (changes.history.newValue as Record<string, HistoryPoint[]> | undefined) ?? {};
     }
+    if (changes.ledger) ledger = (changes.ledger.newValue as Ledger | undefined) ?? {};
     if (changes.settings)
       settings = { ...DEFAULT_SETTINGS, ...(changes.settings.newValue as Partial<Settings>) };
     render();

@@ -5,6 +5,8 @@
   --navy: #1f2d52;
   --amber: #f2a623;
   --amber-dark: #c98410;
+  --cpu: #0f9d8a;
+  --ram: #8a4fd3;
   --muted: #6b7488;
   --track: #e6eaf2;
   --border: #e3e8f1;
@@ -186,6 +188,14 @@ button:hover,
   background: var(--amber);
 }
 
+.bar.cpu > span {
+  background: var(--cpu);
+}
+
+.bar.ram > span {
+  background: var(--ram);
+}
+
 .bar.bad > span {
   background: var(--bad);
 }
@@ -257,5 +267,29 @@ footer {
 }
 
 footer a {
+  color: var(--navy);
+}
+
+.nb-row {
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.nb-row:first-of-type {
+  border-top: 0;
+}
+
+.goal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.goal input {
+  width: 64px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   color: var(--navy);
 }

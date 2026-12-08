@@ -50,3 +50,13 @@ export function acceleratorLabel(accelerator?: string): string {
   if (accelerator.includes('TPU')) return 'TPU v5e-8';
   return accelerator;
 }
+
+/** Percentual com uma casa e vírgula decimal (`4,3%`). */
+export function formatPercent(value: number): string {
+  return `${value.toFixed(1).replace('.', ',')}%`;
+}
+
+/** Byte-segundos de RAM em GB-hora (`12,5 GB·h`). */
+export function formatGbHours(byteSeconds: number): string {
+  return `${(byteSeconds / 1024 ** 3 / 3600).toFixed(1).replace('.', ',')} GB·h`;
+}

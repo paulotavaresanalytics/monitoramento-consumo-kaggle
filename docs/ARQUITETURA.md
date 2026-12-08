@@ -14,6 +14,7 @@ Extensão Manifest V3 sem backend. Um **service worker** acorda a cada 30 s (`ch
 | `src/kaggle/firebase.ts`           | Fluxo do token do Firebase e leitura do `ResourceUsage`                                          |
 | `src/kaggle/parse.ts`              | Converte as respostas (inclusive o formato do Firestore) em tipos nossos; sem efeitos colaterais |
 | `src/kaggle/weekly-cpu.ts`         | Janela da semana, sobreposição de intervalos, estimativa de CPU; sem efeitos colaterais          |
+| `src/kaggle/ledger.ts`             | Consumo acumulado de CPU/RAM por notebook, execução e dia; resumo semanal e % da meta (puro)     |
 | `src/kaggle/history.ts`            | Histórico das últimas leituras de CPU/RAM por sessão (gráfico do popup); sem efeitos colaterais  |
 | `src/popup/popup.ts`               | Monta os cartões do painel a partir do snapshot e do histórico                                   |
 | `src/popup/charts.ts`              | Gráficos em SVG (barras, anel, área) e calendário, sem biblioteca                                |
