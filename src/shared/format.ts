@@ -1,11 +1,20 @@
-/** 97380 → "27h 03min". */
+/** Só horas e minutos, sem segundos: 97380 → "27h 03min"; 42 → "0min". */
 export function formatDuration(totalSeconds: number): string {
-  const s = Math.max(0, Math.round(totalSeconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (h === 0 && m === 0) return `${s}s`;
+  const totalMinutes = Math.floor(Math.max(0, totalSeconds) / 60);
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
   if (h === 0) return `${m}min`;
   return `${h}h ${String(m).padStart(2, '0')}min`;
+}
+
+/** Idade de uma leitura: menos de 1 min → "agora"; senão "há 12min". */
+export function formatAge(seconds: number): string {
+  return seconds < 60 ? 'agora' : `há ${formatDuration(seconds)}`;
+}
+
+/** Horário sem segundos: "13:43". */
+export function formatClock(date: Date): string {
+  return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
 /** Texto curto para o ícone da extensão: "27h", "45m" ou "0". */

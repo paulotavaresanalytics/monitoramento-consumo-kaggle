@@ -1,4 +1,4 @@
-import type { CommitRun, InteractiveWindow, Snapshot } from '../kaggle/types';
+import type { CommitRun, HistoryPoint, InteractiveWindow, Snapshot } from '../kaggle/types';
 
 export interface Settings {
   /** Lê CPU/RAM/GPU ao vivo das sessões interativas (usa o login do Firebase do Kaggle). */
@@ -19,6 +19,8 @@ interface Stored {
   settings: Settings;
   interactiveLog: Record<string, InteractiveWindow>;
   commitCache: CommitCache;
+  /** Últimas leituras de uso por `kernelRunId`, para o gráfico do popup. */
+  history: Record<string, HistoryPoint[]>;
 }
 
 export async function getStored<K extends keyof Stored>(key: K): Promise<Stored[K] | undefined> {

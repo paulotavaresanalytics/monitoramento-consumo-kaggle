@@ -90,6 +90,14 @@ export interface SnapshotError {
   message: string;
 }
 
+/** Um ponto do histórico de uso ao vivo (percentuais de 0 a 100). */
+export interface HistoryPoint {
+  /** `sampleTime` da leitura (ISO 8601, UTC). */
+  t: string;
+  cpuPct: number;
+  ramPct: number;
+}
+
 /** Tudo que o popup mostra. Guardado em `chrome.storage.local`. */
 export interface Snapshot {
   updatedAt: string;

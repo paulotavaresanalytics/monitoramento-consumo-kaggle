@@ -7,7 +7,7 @@ Extensão do Google Chrome que mostra, na barra do navegador, **quanto você já
 ![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 ![CI](https://github.com/paulotavaresanalytics/monitoramento-consumo-kaggle/actions/workflows/ci.yml/badge.svg)
 
-> **Status: v0.1 (em validação).** Cada chamada que a extensão usa foi testada manualmente na página do Kaggle. O que ainda falta é rodar tudo **como extensão carregada no Chrome** (principalmente o envio dos cookies do Kaggle pelo service worker). Veja [Status e limitações](#status-e-limitações).
+> **Status: v0.1 (em validação).** Cada chamada que a extensão usa foi testada na página do Kaggle, e a extensão carregada no Chrome já leu cota, sessões e uso ao vivo só com o service worker (os cookies do Kaggle são enviados normalmente). Veja [Status e limitações](#status-e-limitações).
 
 ## O que ela mostra
 
@@ -21,6 +21,23 @@ Extensão do Google Chrome que mostra, na barra do navegador, **quanto você já
 | **CPU na semana** (estimativa)                       | Calculado             | Kaggle não tem cota de CPU; soma commits + sessões interativas observadas |
 
 O ícone da extensão exibe as horas de GPU que restam (verde, âmbar ou vermelho conforme a proporção).
+
+### Layout do popup
+
+O popup é um painel em cartões brancos sobre fundo claro, com a paleta azul-marinho e âmbar, um abaixo do outro. Mantém 380 px de largura e 600 px de altura (o máximo do Chrome); o que passa disso rola numa barra de rolagem lateral.
+
+1. **Resultado · cota semanal**: gráfico de barras com horas usadas (âmbar) e restantes (azul) de GPU e TPU, e o botão **Atualizar agora**.
+2. **Anel de GPU restante**: percentual no centro, mais GPU restante e usada, TPU restante, quando a cota reinicia e o botão **Abrir o Kaggle**.
+3. **CPU e RAM ao vivo**: gráfico de área com os últimos ~20 minutos da sessão interativa (CPU em âmbar, RAM em azul) e, abaixo, cada sessão ativa com barras de CPU, RAM e GPU.
+4. **Semana da cota**: calendário do mês com a janela da cota em azul e o dia de hoje em âmbar, mais a estimativa de CPU da semana.
+5. **Limites simultâneos** e **Opções**.
+
+Detalhes de comportamento:
+
+- **Tempos só em horas e minutos**, sem segundos (ex.: `29h 53min`; menos de um minuto aparece como `0min`). O horário de atualização também não mostra segundos.
+- Cada sessão mostra **há quanto tempo foi a última leitura** de uso. Com mais de 5 minutos, aparece destacada como "leitura antiga", porque a sessão pode estar parada e o valor deixou de ser atual.
+- O histórico do gráfico fica em `chrome.storage.local` (no máximo 40 leituras por sessão) e some quando a sessão termina.
+- O service worker registra no console (`chrome://extensions` → "service worker") uma linha por atualização e os erros, com o prefixo `[kaggle-monitor]`.
 
 ## Instalação (desenvolvimento)
 

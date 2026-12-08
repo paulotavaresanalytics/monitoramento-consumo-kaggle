@@ -1,41 +1,35 @@
 :root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --fg: #1c1e21;
-  --muted: #5f6368;
-  --card: #f5f6f8;
-  --border: #dfe1e5;
-  --track: #e3e5e8;
-  --accent: #1a73e8;
+  color-scheme: light;
+  --bg: #eef2f8;
+  --card: #ffffff;
+  --navy: #1f2d52;
+  --amber: #f2a623;
+  --amber-dark: #c98410;
+  --muted: #6b7488;
+  --track: #e6eaf2;
+  --border: #e3e8f1;
   --ok: #2e7d32;
   --warn: #b26a00;
   --bad: #c62828;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1b1c1f;
-    --fg: #e8eaed;
-    --muted: #9aa0a6;
-    --card: #26282c;
-    --border: #3a3d42;
-    --track: #3a3d42;
-    --accent: #8ab4f8;
-    --ok: #81c995;
-    --warn: #fdd663;
-    --bad: #f28b82;
-  }
 }
 
 * {
   box-sizing: border-box;
 }
 
+/* Mesma largura de antes (380 px) e altura do popup do Chrome (600 px) com barra de rolagem. */
+html {
+  width: 380px;
+  height: 600px;
+}
+
 body {
   margin: 0;
   width: 380px;
+  height: 600px;
+  overflow-y: auto;
   background: var(--bg);
-  color: var(--fg);
+  color: var(--navy);
   font:
     13px/1.4 system-ui,
     -apple-system,
@@ -44,10 +38,23 @@ body {
     sans-serif;
 }
 
+body::-webkit-scrollbar {
+  width: 8px;
+}
+
+body::-webkit-scrollbar-thumb {
+  background: var(--amber);
+  border-radius: 4px;
+}
+
+body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 #app {
   padding: 12px;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 header {
@@ -58,49 +65,58 @@ header {
 }
 
 h1 {
-  font-size: 14px;
+  font-size: 15px;
   margin: 0;
 }
 
 h2 {
-  font-size: 11px;
-  margin: 0 0 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+  color: var(--navy);
 }
 
-section,
+.card,
 .banner {
   background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
+  border-radius: 12px;
+  padding: 14px;
+  box-shadow: 0 4px 14px rgb(31 45 82 / 10%);
 }
 
 .banner {
-  border-color: var(--bad);
+  border-left: 4px solid var(--bad);
 }
 
 .banner p {
   margin: 0 0 6px;
 }
 
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
 button,
 .link-button {
   font: inherit;
-  color: var(--accent);
-  background: transparent;
-  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--amber);
+  border: 0;
   border-radius: 6px;
-  padding: 3px 8px;
+  padding: 5px 12px;
   cursor: pointer;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 button:hover,
 .link-button:hover {
-  border-color: var(--accent);
+  background: var(--amber-dark);
 }
 
 .row {
@@ -115,6 +131,43 @@ button:hover,
   font-size: 12px;
 }
 
+.stale {
+  color: var(--warn);
+}
+
+.legend {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+
+.donut-card {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  gap: 14px;
+  align-items: center;
+}
+
+.donut-info {
+  display: grid;
+  gap: 6px;
+}
+
+.donut-info .row {
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+
 .bar {
   height: 8px;
   background: var(--track);
@@ -126,24 +179,20 @@ button:hover,
 .bar > span {
   display: block;
   height: 100%;
-  background: var(--accent);
-}
-
-.bar.ok > span {
-  background: var(--ok);
+  background: var(--navy);
 }
 
 .bar.warn > span {
-  background: var(--warn);
+  background: var(--amber);
 }
 
 .bar.bad > span {
   background: var(--bad);
 }
 
-.session + .session {
-  margin-top: 10px;
-  padding-top: 10px;
+.session {
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--border);
 }
 
@@ -156,17 +205,47 @@ button:hover,
 
 .tag {
   font-size: 11px;
-  padding: 1px 6px;
+  padding: 1px 8px;
   border-radius: 10px;
   background: var(--track);
   white-space: nowrap;
+}
+
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  text-align: center;
+  font-size: 12px;
+  margin: 6px 0 10px;
+}
+
+.calendar .weekday {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.calendar .day {
+  padding: 3px 0;
+  border-radius: 5px;
+}
+
+.calendar .in-window {
+  background: var(--navy);
+  color: #fff;
+}
+
+.calendar .today {
+  background: var(--amber);
+  color: #fff;
+  font-weight: 700;
 }
 
 label.toggle {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 footer {
@@ -178,5 +257,5 @@ footer {
 }
 
 footer a {
-  color: var(--accent);
+  color: var(--navy);
 }
