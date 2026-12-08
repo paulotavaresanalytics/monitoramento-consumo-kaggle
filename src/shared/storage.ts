@@ -1,3 +1,4 @@
+import type { Ledger } from '../kaggle/ledger';
 import type { CommitRun, HistoryPoint, InteractiveWindow, Snapshot } from '../kaggle/types';
 
 export interface Settings {
@@ -5,9 +6,15 @@ export interface Settings {
   liveUsage: boolean;
   /** Estima o total semanal de CPU (faz uma chamada por notebook, no máximo a cada 15 min). */
   weeklyCpu: boolean;
+  /** Meta semanal em horas de sessão com a máquina cheia (base do % de CPU e RAM). */
+  weeklyGoalHours: number;
 }
 
-export const DEFAULT_SETTINGS: Settings = { liveUsage: true, weeklyCpu: true };
+export const DEFAULT_SETTINGS: Settings = {
+  liveUsage: true,
+  weeklyCpu: true,
+  weeklyGoalHours: 100,
+};
 
 interface CommitCache {
   computedAt: string;
@@ -21,6 +28,8 @@ interface Stored {
   commitCache: CommitCache;
   /** Últimas leituras de uso por `kernelRunId`, para o gráfico do popup. */
   history: Record<string, HistoryPoint[]>;
+  /** Consumo acumulado de CPU e RAM por notebook e por dia. */
+  ledger: Ledger;
 }
 
 export async function getStored<K extends keyof Stored>(key: K): Promise<Stored[K] | undefined> {

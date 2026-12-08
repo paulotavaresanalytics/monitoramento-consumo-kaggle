@@ -28,9 +28,18 @@ O popup é um painel em cartões brancos sobre fundo claro, com a paleta azul-ma
 
 1. **Resultado · cota semanal**: gráfico de barras com horas usadas (âmbar) e restantes (azul) de GPU e TPU, e o botão **Atualizar agora**.
 2. **Anel de GPU restante**: percentual no centro, mais GPU restante e usada, TPU restante, quando a cota reinicia e o botão **Abrir o Kaggle**.
-3. **CPU e RAM ao vivo**: gráfico de área com os últimos ~20 minutos da sessão interativa (CPU em âmbar, RAM em azul) e, abaixo, cada sessão ativa com barras de CPU, RAM e GPU.
-4. **Semana da cota**: calendário do mês com a janela da cota em azul e o dia de hoje em âmbar, mais a estimativa de CPU da semana.
-5. **Limites simultâneos** e **Opções**.
+3. **CPU e RAM ao vivo**: gráfico de área com os últimos ~20 minutos da sessão interativa (CPU em verde-azulado, RAM em roxo, para não se confundir com o azul e o âmbar de GPU/TPU) e, abaixo, cada sessão ativa com barras de CPU, RAM e GPU.
+4. **Acumulado da semana**: dois gráficos separados, CPU acumulada e RAM acumulada ao longo dos dias da semana da cota, e a lista por notebook (veja abaixo).
+5. **Semana da cota**: calendário do mês com a janela da cota em azul e o dia de hoje em âmbar, mais a estimativa de CPU da semana.
+6. **Limites simultâneos** e **Opções** (inclui a meta semanal).
+
+#### Acumulado por notebook
+
+A granularidade é o **notebook**. A cada leitura (~30 s) de uma sessão interativa, a extensão soma o tempo desde a leitura anterior (no máximo 90 s) em segundos de núcleo (CPU) e byte-segundos (RAM), guardados por notebook, por execução e por dia em `chrome.storage.local`. Assim, o total soma o que já foi usado em dias e sessões anteriores da semana, e cada notebook mostra, por exemplo, "2 execuções · CPU 19h 26min de núcleo (4,9% da meta) · RAM 31,0 GB·h (1,0%)".
+
+- **Meta semanal**: definida em Opções, em horas de sessão com a máquina cheia (padrão 100 h). A meta de CPU é horas x 4 núcleos; a de RAM é horas x o limite de RAM do notebook (30 GB no Kaggle). O Kaggle não tem cota de CPU, então a meta é sua.
+- Só **sessões interativas** são medidas (commits não expõem uso ao vivo), e só enquanto o Chrome está aberto. Os dados mais antigos que 14 dias são descartados.
+- CPU e RAM usam cores próprias (verde-azulado e roxo), diferentes do azul-marinho e âmbar de GPU e TPU.
 
 Detalhes de comportamento:
 
