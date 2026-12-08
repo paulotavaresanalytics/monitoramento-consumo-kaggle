@@ -39,3 +39,15 @@ export function usageTone(percent: number): 'ok' | 'warn' | 'bad' {
   if (percent >= 75) return 'warn';
   return 'ok';
 }
+
+/** Cria elementos SVG; textos entram como nós de texto, nunca como HTML. */
+export function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number> = {},
+  ...children: (Node | string)[]
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  for (const child of children) node.append(child);
+  return node;
+}

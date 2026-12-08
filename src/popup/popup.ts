@@ -1,5 +1,20 @@
-import type { ResourceUsage, SessionInfo, SessionLimits, Snapshot } from '../kaggle/types';
-import { acceleratorLabel, formatBytes, formatDuration, ratioPercent } from '../shared/format';
+import { CPU_CORES } from '../kaggle/history';
+import type {
+  HistoryPoint,
+  ResourceUsage,
+  SessionInfo,
+  SessionLimits,
+  Snapshot,
+} from '../kaggle/types';
+import { weekWindow } from '../kaggle/weekly-cpu';
+import {
+  acceleratorLabel,
+  formatAge,
+  formatBytes,
+  formatClock,
+  formatDuration,
+  ratioPercent,
+} from '../shared/format';
 import {
   DEFAULT_SETTINGS,
   getSettings,
@@ -7,35 +22,39 @@ import {
   setStored,
   type Settings,
 } from '../shared/storage';
+import { areaChart, barChart, calendar, COLORS, donut } from './charts';
 import { bar, el, usageTone } from './dom';
 
 const REPO_URL = 'https://github.com/paulotavaresanalytics/monitoramento-consumo-kaggle';
-/** Kaggle: 4 núcleos, então 400% é o teto de `cpuPct`. */
-const CPU_CORES = 4;
 const POLL_MS = 10_000;
+/** Os tempos só mostram minutos, então redesenhar a cada 15 s basta. */
+const REDRAW_MS = 15_000;
+/** Leitura com mais de 5 minutos é destacada como antiga. */
+const STALE_SECONDS = 5 * 60;
 
 const app = document.getElementById('app') as HTMLElement;
 let snapshot: Snapshot | undefined;
+let history: Record<string, HistoryPoint[]> = {};
 let settings: Settings = DEFAULT_SETTINGS;
 
-function quotaBlock(
-  label: string,
-  bucket: { totalSeconds: number; usedSeconds: number; remainingSeconds: number },
-) {
-  const usedPercent = ratioPercent(bucket.usedSeconds, bucket.totalSeconds);
+const secondsSince = (iso: string) => (Date.now() - new Date(iso).getTime()) / 1000;
+
+function card(
+  title: string,
+  ...children: (HTMLElement | SVGElement | null | false)[]
+): HTMLElement {
   return el(
-    'div',
-    {},
-    el(
-      'div',
-      { className: 'row' },
-      el('strong', { textContent: label }),
-      el('span', {
-        textContent: `restam ${formatDuration(bucket.remainingSeconds)} de ${formatDuration(bucket.totalSeconds)}`,
-      }),
-    ),
-    bar(usedPercent, usageTone(usedPercent)),
+    'section',
+    { className: 'card' },
+    el('div', { className: 'card-head' }, el('h2', { textContent: title })),
+    ...children,
   );
+}
+
+function legendItem(color: string, text: string): HTMLElement {
+  const dot = el('span', { className: 'dot' });
+  dot.style.background = color;
+  return el('span', {}, dot, text);
 }
 
 function countSessions(sessions: SessionInfo[], limits?: SessionLimits) {
@@ -60,39 +79,25 @@ function countSessions(sessions: SessionInfo[], limits?: SessionLimits) {
 function usageRows(usage: ResourceUsage, hasAccelerator: boolean): HTMLElement[] {
   const cpuPercent = ratioPercent(usage.cpuPct, CPU_CORES * 100);
   const ramPercent = ratioPercent(usage.ramBytes, usage.ramLimitBytes);
+  const line = (label: string, text: string) =>
+    el(
+      'div',
+      { className: 'row' },
+      el('span', { textContent: label }),
+      el('span', { className: 'muted', textContent: text }),
+    );
   const rows = [
-    el(
-      'div',
-      { className: 'row' },
-      el('span', { textContent: 'CPU' }),
-      el('span', {
-        className: 'muted',
-        textContent: `${Math.round(usage.cpuPct)}% de ${CPU_CORES * 100}%`,
-      }),
-    ),
+    line('CPU', `${Math.round(usage.cpuPct)}% de ${CPU_CORES * 100}%`),
     bar(cpuPercent, usageTone(cpuPercent)),
-    el(
-      'div',
-      { className: 'row' },
-      el('span', { textContent: 'RAM' }),
-      el('span', {
-        className: 'muted',
-        textContent: `${formatBytes(usage.ramBytes)} de ${formatBytes(usage.ramLimitBytes)}`,
-      }),
-    ),
+    line('RAM', `${formatBytes(usage.ramBytes)} de ${formatBytes(usage.ramLimitBytes)}`),
     bar(ramPercent, usageTone(ramPercent)),
   ];
   if (hasAccelerator) {
     const gpuMemory = ratioPercent(usage.gpuMemoryBytes, usage.gpuMemoryLimitBytes);
     rows.push(
-      el(
-        'div',
-        { className: 'row' },
-        el('span', { textContent: 'GPU' }),
-        el('span', {
-          className: 'muted',
-          textContent: `${Math.round(usage.gpuPct)}% · memória ${formatBytes(usage.gpuMemoryBytes)} de ${formatBytes(usage.gpuMemoryLimitBytes)}`,
-        }),
+      line(
+        'GPU',
+        `${Math.round(usage.gpuPct)}% · memória ${formatBytes(usage.gpuMemoryBytes)} de ${formatBytes(usage.gpuMemoryLimitBytes)}`,
       ),
       bar(ratioPercent(usage.gpuPct, 100), usageTone(usage.gpuPct)),
       bar(gpuMemory, usageTone(gpuMemory)),
@@ -101,11 +106,9 @@ function usageRows(usage: ResourceUsage, hasAccelerator: boolean): HTMLElement[]
   return rows;
 }
 
-function sessionCard(session: SessionInfo, usage: ResourceUsage | null | undefined): HTMLElement {
-  const elapsed = session.dateCreated
-    ? formatDuration((Date.now() - new Date(session.dateCreated).getTime()) / 1000)
-    : '—';
-  const card = el(
+function sessionBlock(session: SessionInfo, usage: ResourceUsage | null | undefined): HTMLElement {
+  const elapsed = session.dateCreated ? formatDuration(secondsSince(session.dateCreated)) : '—';
+  const block = el(
     'div',
     { className: 'session' },
     el(
@@ -117,22 +120,32 @@ function sessionCard(session: SessionInfo, usage: ResourceUsage | null | undefin
         textContent: `${session.type === 'BATCH' ? 'commit' : 'interativa'} · ${acceleratorLabel(session.accelerator)}`,
       }),
     ),
-    el('div', { className: 'muted', textContent: `rodando há ${elapsed}` }),
+    el('div', { className: 'muted', textContent: `criada há ${elapsed}` }),
   );
   if (session.type === 'BATCH') {
-    card.append(
+    block.append(
       el('div', {
         className: 'muted',
         textContent: 'Commits não expõem CPU/RAM ao vivo; só tempo e acelerador.',
       }),
     );
-    return card;
+    return block;
   }
   if (usage) {
-    card.append(...usageRows(usage, Boolean(session.accelerator)));
+    block.append(...usageRows(usage, Boolean(session.accelerator)));
+    const age = secondsSince(usage.sampleTime);
+    block.append(
+      el('div', {
+        className: age > STALE_SECONDS ? 'muted stale' : 'muted',
+        textContent:
+          age > STALE_SECONDS
+            ? `leitura antiga (${formatAge(age)}): a sessão pode estar parada`
+            : `leitura ${formatAge(age)}`,
+      }),
+    );
     if (usage.idleTimeoutTime) {
       const idle = (new Date(usage.idleTimeoutTime).getTime() - Date.now()) / 1000;
-      card.append(
+      block.append(
         el('div', {
           className: 'muted',
           textContent: `cai por ociosidade em ${formatDuration(idle)}`,
@@ -140,11 +153,11 @@ function sessionCard(session: SessionInfo, usage: ResourceUsage | null | undefin
       );
     }
   } else if (settings.liveUsage) {
-    card.append(
+    block.append(
       el('div', { className: 'muted', textContent: 'Aguardando a primeira leitura de uso…' }),
     );
   }
-  return card;
+  return block;
 }
 
 function toggle(label: string, key: keyof Settings): HTMLElement {
@@ -157,13 +170,147 @@ function toggle(label: string, key: keyof Settings): HTMLElement {
   return el('label', { className: 'toggle' }, input, el('span', { textContent: label }));
 }
 
+function quotaCards(s: Snapshot): HTMLElement[] {
+  const quota = s.quota;
+  if (!quota) return [];
+  const gpuRemaining = ratioPercent(quota.gpu.remainingSeconds, quota.gpu.totalSeconds);
+  const refresh = quota.refreshAt ? new Date(quota.refreshAt) : null;
+  const hoursOf = (seconds: number) => seconds / 3600;
+
+  const refreshButton = el('button', { type: 'button', textContent: 'Atualizar agora' });
+  refreshButton.addEventListener('click', () => requestRefresh());
+  const results = card(
+    'Resultado · cota semanal',
+    barChart([
+      {
+        label: 'GPU',
+        used: hoursOf(quota.gpu.usedSeconds),
+        remaining: hoursOf(quota.gpu.remainingSeconds),
+      },
+      {
+        label: 'TPU',
+        used: hoursOf(quota.tpu.usedSeconds),
+        remaining: hoursOf(quota.tpu.remainingSeconds),
+      },
+    ]),
+    el(
+      'div',
+      { className: 'legend' },
+      legendItem(COLORS.amber, 'usado'),
+      legendItem(COLORS.navy, 'restante'),
+    ),
+  );
+  results.querySelector('.card-head')?.append(refreshButton);
+
+  const infoRow = (label: string, value: string) =>
+    el(
+      'div',
+      { className: 'row' },
+      el('span', { className: 'muted', textContent: label }),
+      el('strong', { textContent: value }),
+    );
+  const openKaggle = el('a', {
+    className: 'link-button',
+    href: 'https://www.kaggle.com/code',
+    target: '_blank',
+    textContent: 'Abrir o Kaggle',
+  });
+  const quotaCard = el(
+    'section',
+    { className: 'card donut-card' },
+    donut(gpuRemaining, 'GPU restante'),
+    el(
+      'div',
+      { className: 'donut-info' },
+      infoRow('GPU restante', formatDuration(quota.gpu.remainingSeconds)),
+      infoRow('GPU usada', formatDuration(quota.gpu.usedSeconds)),
+      infoRow('TPU restante', formatDuration(quota.tpu.remainingSeconds)),
+      refresh && infoRow('Reinicia em', formatDuration((refresh.getTime() - Date.now()) / 1000)),
+      refresh &&
+        el('div', {
+          className: 'muted',
+          textContent: refresh.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
+        }),
+      openKaggle,
+    ),
+  );
+  return [results, quotaCard];
+}
+
+function liveCard(s: Snapshot): HTMLElement {
+  const live = card('CPU e RAM ao vivo');
+  const firstId = s.sessions
+    .filter((x) => x.type === 'INTERACTIVE')
+    .map((x) => String(x.kernelRunId))
+    .find((id) => (history[id]?.length ?? 0) > 1);
+  const points = firstId ? (history[firstId] ?? []) : [];
+  const chart = areaChart([
+    { color: COLORS.navy, values: points.map((p) => p.ramPct) },
+    { color: COLORS.amber, values: points.map((p) => p.cpuPct) },
+  ]);
+  if (chart) {
+    live.append(
+      chart,
+      el(
+        'div',
+        { className: 'legend' },
+        legendItem(COLORS.amber, 'CPU'),
+        legendItem(COLORS.navy, 'RAM'),
+      ),
+    );
+  } else if (s.sessions.some((x) => x.type === 'INTERACTIVE')) {
+    live.append(
+      el('div', {
+        className: 'muted',
+        textContent: 'O gráfico aparece depois de duas leituras da sessão interativa.',
+      }),
+    );
+  }
+  if (s.sessions.length === 0) {
+    live.append(el('div', { className: 'muted', textContent: 'Nenhuma sessão ativa.' }));
+  }
+  for (const session of s.sessions) {
+    live.append(sessionBlock(session, s.usage[String(session.kernelRunId)]));
+  }
+  return live;
+}
+
+function weekCard(s: Snapshot): HTMLElement | null {
+  if (!settings.weeklyCpu || !s.quota) return null;
+  const window = weekWindow(s.quota.refreshAt);
+  const week = card('Semana da cota');
+  if (window) week.append(calendar(new Date(), window.start, window.end));
+  week.append(
+    s.weeklyCpu
+      ? el('div', {
+          textContent: `CPU na semana ≈ ${formatDuration(s.weeklyCpu.seconds)} (commits ${formatDuration(s.weeklyCpu.commitSeconds)} + interativas ${formatDuration(s.weeklyCpu.interactiveSeconds)})`,
+        })
+      : el('div', { className: 'muted', textContent: 'Calculando…' }),
+    el('div', {
+      className: 'muted',
+      textContent:
+        'O Kaggle não tem cota de CPU. Sessões interativas só contam depois que a extensão as viu. Azul: janela da cota; âmbar: hoje.',
+    }),
+  );
+  return week;
+}
+
 function render(): void {
   const s = snapshot;
+  const scrollTop = document.body.scrollTop || document.documentElement.scrollTop;
   const children: HTMLElement[] = [];
 
-  const refreshButton = el('button', { type: 'button', textContent: 'Atualizar' });
-  refreshButton.addEventListener('click', () => requestRefresh());
-  children.push(el('header', {}, el('h1', { textContent: 'Kaggle: consumo' }), refreshButton));
+  children.push(
+    el(
+      'header',
+      {},
+      el('h1', { textContent: 'Kaggle: consumo' }),
+      el('span', {
+        className: 'muted',
+        textContent: s?.updatedAt ? `Atualizado às ${formatClock(new Date(s.updatedAt))}` : '',
+      }),
+    ),
+  );
 
   if (s?.error) {
     const banner = el('div', { className: 'banner' }, el('p', { textContent: s.error.message }));
@@ -181,38 +328,16 @@ function render(): void {
   }
 
   if (!s?.quota) {
-    if (!s?.error) children.push(el('section', {}, el('p', { textContent: 'Carregando…' })));
+    if (!s?.error) children.push(card('Carregando…'));
   } else {
-    const refresh = s.quota.refreshAt ? new Date(s.quota.refreshAt) : null;
-    children.push(
-      el(
-        'section',
-        {},
-        el('h2', { textContent: 'Cota semanal' }),
-        quotaBlock('GPU', s.quota.gpu),
-        quotaBlock('TPU', s.quota.tpu),
-        refresh &&
-          el('div', {
-            className: 'muted',
-            textContent: `Reinicia em ${formatDuration((refresh.getTime() - Date.now()) / 1000)} (${refresh.toLocaleString('pt-BR')})`,
-          }),
-      ),
-    );
+    children.push(...quotaCards(s), liveCard(s));
 
-    const sessionsSection = el('section', {}, el('h2', { textContent: 'Sessões ativas' }));
-    if (s.sessions.length === 0) {
-      sessionsSection.append(
-        el('div', { className: 'muted', textContent: 'Nenhuma sessão ativa.' }),
-      );
-    }
-    for (const session of s.sessions) {
-      sessionsSection.append(sessionCard(session, s.usage[String(session.kernelRunId)]));
-    }
-    children.push(sessionsSection);
+    const week = weekCard(s);
+    if (week) children.push(week);
 
-    const limitsSection = el('section', {}, el('h2', { textContent: 'Limites simultâneos' }));
+    const limits = card('Limites simultâneos');
     for (const [label, used, max] of countSessions(s.sessions, s.limits)) {
-      limitsSection.append(
+      limits.append(
         el(
           'div',
           { className: 'row' },
@@ -221,50 +346,26 @@ function render(): void {
         ),
       );
     }
-    children.push(limitsSection);
-
-    if (settings.weeklyCpu) {
-      children.push(
-        el(
-          'section',
-          {},
-          el('h2', { textContent: 'CPU na semana (estimativa)' }),
-          s.weeklyCpu
-            ? el('div', {
-                textContent: `${formatDuration(s.weeklyCpu.seconds)} (commits ${formatDuration(s.weeklyCpu.commitSeconds)} + interativas ${formatDuration(s.weeklyCpu.interactiveSeconds)})`,
-              })
-            : el('div', { className: 'muted', textContent: 'Calculando…' }),
-          el('div', {
-            className: 'muted',
-            textContent:
-              'O Kaggle não tem cota de CPU. Sessões interativas só contam depois que a extensão as viu.',
-          }),
-        ),
-      );
-    }
+    children.push(limits);
   }
 
   children.push(
-    el(
-      'section',
-      {},
-      el('h2', { textContent: 'Opções' }),
+    card(
+      'Opções',
       toggle('CPU/RAM/GPU ao vivo (usa o login do Firebase do Kaggle)', 'liveUsage'),
       toggle('Estimar CPU da semana (uma chamada por notebook)', 'weeklyCpu'),
     ),
     el(
       'footer',
       {},
-      el('span', {
-        textContent: s?.updatedAt
-          ? `Atualizado às ${new Date(s.updatedAt).toLocaleTimeString('pt-BR')}`
-          : '',
-      }),
+      el('span', { textContent: 'Monitoramento de consumo - Kaggle' }),
       el('a', { href: REPO_URL, target: '_blank', textContent: 'GitHub' }),
     ),
   );
 
   app.replaceChildren(...children);
+  document.body.scrollTop = scrollTop;
+  document.documentElement.scrollTop = scrollTop;
 }
 
 function requestRefresh(): void {
@@ -274,22 +375,26 @@ function requestRefresh(): void {
 async function init(): Promise<void> {
   settings = await getSettings();
   snapshot = await getStored('snapshot');
+  history = (await getStored('history')) ?? {};
   render();
   requestRefresh();
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.snapshot) snapshot = changes.snapshot.newValue as Snapshot | undefined;
+    if (changes.history) {
+      history = (changes.history.newValue as Record<string, HistoryPoint[]> | undefined) ?? {};
+    }
     if (changes.settings)
       settings = { ...DEFAULT_SETTINGS, ...(changes.settings.newValue as Partial<Settings>) };
     render();
   });
   setInterval(requestRefresh, POLL_MS);
-  // Redesenha a cada segundo (tempos decorridos), exceto enquanto uma opção está em foco.
+  // Redesenha para atualizar os tempos, exceto enquanto uma opção está em foco.
   setInterval(() => {
     const active = document.activeElement;
     if (!active || active === document.body) render();
-  }, 1000);
+  }, REDRAW_MS);
 }
 
 void init();

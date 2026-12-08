@@ -1,6 +1,7 @@
 import { fetchCommitRuns, fetchMyKernelIds, fetchQuota, fetchSessions } from '../kaggle/api';
 import { toSnapshotError } from '../kaggle/client';
 import { fetchResourceUsage, forgetCredentialsExcept } from '../kaggle/firebase';
+import { updateHistory } from '../kaggle/history';
 import type { CommitRun, ResourceUsage, Snapshot } from '../kaggle/types';
 import { estimateWeeklyCpu, updateInteractiveLog, weekWindow } from '../kaggle/weekly-cpu';
 import { getSettings, getStored, setStored } from '../shared/storage';
@@ -66,6 +67,7 @@ async function run(): Promise<Snapshot> {
         }),
       );
     }
+    await setStored('history', updateHistory((await getStored('history')) ?? {}, usage));
     await forgetCredentialsExcept(settings.liveUsage ? interactive.map((s) => s.kernelRunId) : []);
 
     const window = weekWindow(quota.refreshAt);
@@ -98,8 +100,12 @@ async function run(): Promise<Snapshot> {
     };
     await setStored('snapshot', snapshot);
     await updateBadge(snapshot);
+    console.info(
+      `[kaggle-monitor] atualizado: ${sessions.length} sessão(ões), GPU restante ${Math.round(quota.gpu.remainingSeconds / 60)}min, TPU restante ${Math.round(quota.tpu.remainingSeconds / 60)}min`,
+    );
     return snapshot;
   } catch (error) {
+    console.error('[kaggle-monitor] falha ao atualizar:', error);
     const snapshot: Snapshot = {
       sessions: previous?.sessions ?? [],
       usage: previous?.usage ?? {},

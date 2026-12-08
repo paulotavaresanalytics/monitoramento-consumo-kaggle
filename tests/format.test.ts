@@ -3,6 +3,7 @@ import { badgeColor } from '../src/background/badge';
 import {
   acceleratorLabel,
   clampPercent,
+  formatAge,
   formatBadge,
   formatBytes,
   formatDuration,
@@ -14,12 +15,20 @@ describe('formatDuration', () => {
     expect(formatDuration(97380)).toBe('27h 03min');
     expect(formatDuration(3600)).toBe('1h 00min');
   });
-  it('formata só minutos e só segundos', () => {
+  it('formata só minutos, sem segundos', () => {
     expect(formatDuration(600)).toBe('10min');
-    expect(formatDuration(42)).toBe('42s');
+    expect(formatDuration(659)).toBe('10min');
+    expect(formatDuration(42)).toBe('0min');
   });
   it('não aceita negativo', () => {
-    expect(formatDuration(-5)).toBe('0s');
+    expect(formatDuration(-5)).toBe('0min');
+  });
+});
+
+describe('formatAge', () => {
+  it('diz "agora" abaixo de 1 minuto', () => {
+    expect(formatAge(30)).toBe('agora');
+    expect(formatAge(600)).toBe('há 10min');
   });
 });
 
