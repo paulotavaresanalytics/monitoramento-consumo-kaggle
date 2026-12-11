@@ -462,3 +462,33 @@ footer a {
   align-items: center;
   margin-top: 8px;
 }
+
+.history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 11px;
+}
+.history-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-day {
+  text-align: center;
+}
+.history-cell {
+  background: var(--accent, #2f81f7);
+  border-radius: 3px;
+  min-height: 18px;
+  text-align: center;
+  line-height: 18px;
+  color: #fff;
+  font-size: 10px;
+  overflow: hidden;
+}
+.field select {
+  width: 100%;
+}

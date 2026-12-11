@@ -1,5 +1,8 @@
 import type { CollectorSummary } from '../kaggle/aggregate';
+import type { IdleState } from '../kaggle/alerts';
+import type { HealthWarning } from '../kaggle/health';
 import type { Ledger } from '../kaggle/ledger';
+import type { LocalRun, LocalSample } from '../kaggle/local-summary';
 import type { CommitRun, HistoryPoint, InteractiveWindow, Snapshot } from '../kaggle/types';
 
 export interface Settings {
@@ -13,6 +16,18 @@ export interface Settings {
   collectorUrl: string;
   /** Senha de leitura do coletor (`READ_TOKEN`). */
   collectorToken: string;
+  /** Minutos entre leituras em segundo plano (o popup aberto lê a cada 10 s). */
+  pollMinutes: number;
+  /** Avisa quando uma sessão interativa está parada ocupando a máquina. */
+  idleAlert: boolean;
+  /** Minutos parada antes de avisar. */
+  idleMinutes: number;
+  /** CPU abaixo disso (% do total) conta como parada. */
+  idleCpuPercent: number;
+  /** Despertador: avisa antes de a cota reiniciar e quando ela reinicia. */
+  resetReminder: boolean;
+  /** Horas antes do reinício para o aviso antecipado (0 desliga). */
+  reminderLeadHours: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -21,6 +36,12 @@ export const DEFAULT_SETTINGS: Settings = {
   weeklyGoalHours: 100,
   collectorUrl: '',
   collectorToken: '',
+  pollMinutes: 15,
+  idleAlert: true,
+  idleMinutes: 30,
+  idleCpuPercent: 5,
+  resetReminder: true,
+  reminderLeadHours: 3,
 };
 
 interface CommitCache {
@@ -40,6 +61,13 @@ interface Stored {
   /** Último resumo lido do coletor. */
   collector: CollectorSummary;
   collectorStatus: { ok: boolean; at: string; error?: string };
+  /** Execuções vistas pela extensão (modo local). */
+  localRuns: Record<string, LocalRun>;
+  /** Leituras de CPU/RAM das últimas 24 h (modo local). */
+  localSamples: LocalSample[];
+  localSummary: CollectorSummary;
+  idleState: IdleState;
+  health: HealthWarning[];
 }
 
 export async function getStored<K extends keyof Stored>(key: K): Promise<Stored[K] | undefined> {

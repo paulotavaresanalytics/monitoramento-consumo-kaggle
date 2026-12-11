@@ -257,6 +257,70 @@ export function consumptionCards(
       'CPU/RAM de commit só aparecem com o repórter dentro do notebook (docs/COLETOR.md).',
     );
   }
+  if (summary.mode === 'local' && summary.pollSeconds) {
+    const minutes = Math.round(summary.pollSeconds / 60);
+    notes.push(
+      minutes > 1
+        ? `Modo local: leitura a cada ${minutes} min com o Chrome aberto. CPU/RAM são estimativas (picos entre leituras não aparecem).`
+        : 'Modo local: só conta enquanto este Chrome está aberto.',
+    );
+  }
   for (const note of notes) head.append(el('div', { className: 'muted stale', textContent: note }));
-  return [head, groupCard('interactive', view, summary), groupCard('batch', view, summary)];
+  const cards = [head, groupCard('interactive', view, summary), groupCard('batch', view, summary)];
+  const history = historyCard(summary);
+  if (history) cards.push(history);
+  return cards;
+}
+
+const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+
+/** Histórico por notebook: uma célula por dia da semana da cota (mais escura = mais uso). */
+function historyCard(summary: CollectorSummary): HTMLElement | null {
+  const rows = summary.history;
+  if (!rows || rows.length === 0 || !summary.quota?.refreshAt) return null;
+  const end = Date.parse(summary.quota.refreshAt);
+  if (!Number.isFinite(end)) return null;
+  const start = end - 7 * 86_400_000;
+  const peak = Math.max(...rows.flatMap((r) => r.days), 1);
+  const section = el(
+    'section',
+    { className: 'card' },
+    el('div', { className: 'card-head' }, el('h2', { textContent: 'Histórico por notebook' })),
+    el('div', {
+      className: 'muted',
+      textContent: 'Horas de relógio por dia (UTC), semana da cota.',
+    }),
+  );
+  const head = el('div', { className: 'history-row' }, el('span', { className: 'history-title' }));
+  for (let i = 0; i < 7; i++) {
+    head.append(
+      el('span', {
+        className: 'history-day muted',
+        textContent: WEEKDAYS[new Date(start + i * 86_400_000).getUTCDay()] ?? '',
+      }),
+    );
+  }
+  section.append(head);
+  for (const row of rows) {
+    const line = el(
+      'div',
+      { className: 'history-row' },
+      el('span', {
+        className: 'history-title',
+        textContent: row.title,
+        title: `${row.title}: ${formatDuration(row.totalSeconds)} na semana`,
+      }),
+    );
+    for (const seconds of row.days) {
+      const cell = el('span', {
+        className: 'history-cell',
+        textContent: seconds > 0 ? formatDuration(seconds) : '',
+        title: seconds > 0 ? formatDuration(seconds) : 'sem uso',
+      });
+      cell.style.opacity = String(seconds > 0 ? 0.25 + 0.75 * (seconds / peak) : 0.08);
+      line.append(cell);
+    }
+    section.append(line);
+  }
+  return section;
 }

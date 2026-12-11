@@ -64,6 +64,8 @@ export interface CommitRun {
   workerUptimeSeconds: number;
   /** ISO 8601, UTC. */
   startedAt: string;
+  /** Título do notebook, quando conhecido. */
+  title?: string;
 }
 
 /** Janela de uma sessão interativa observada pela extensão. */

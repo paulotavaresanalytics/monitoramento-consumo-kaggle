@@ -23,9 +23,10 @@ export default defineManifest({
     service_worker: 'src/background/service-worker.ts',
     type: 'module',
   },
-  // Só o necessário: cookies para ler o XSRF-TOKEN do Kaggle, alarms para atualizar
-  // sozinho, storage para guardar o último resultado.
-  permissions: ['alarms', 'storage', 'cookies'],
+  // Só o necessário: cookies para ler o XSRF-TOKEN do Kaggle, alarms para atualizar sozinho e
+  // para o despertador da cota, storage para guardar o último resultado e notifications para os
+  // avisos (sessão parada e reinício da cota).
+  permissions: ['alarms', 'storage', 'cookies', 'notifications'],
   host_permissions: [
     'https://www.kaggle.com/*',
     'https://identitytoolkit.googleapis.com/*',

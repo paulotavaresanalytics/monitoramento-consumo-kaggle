@@ -28,6 +28,7 @@ import {
   type Settings,
 } from '../shared/storage';
 import { areaChart, barChart, calendar, COLORS, donut } from './charts';
+import type { HealthWarning } from '../kaggle/health';
 import { consumptionCards, type View } from './consumption';
 import { bar, el, usageTone } from './dom';
 
@@ -44,6 +45,8 @@ let history: Record<string, HistoryPoint[]> = {};
 let ledger: Ledger = {};
 let settings: Settings = DEFAULT_SETTINGS;
 let collector: CollectorSummary | undefined;
+let localSummary: CollectorSummary | undefined;
+let health: HealthWarning[] = [];
 let collectorStatus: { ok: boolean; at: string; error?: string } | undefined;
 let view: View = 'h24';
 let testMessage = '';
@@ -404,7 +407,11 @@ function goalInput(): HTMLElement {
 
 function statusChip(): HTMLElement {
   if (!settings.collectorUrl) {
-    return el('span', { className: 'status-chip', textContent: 'só neste Chrome' });
+    const minutes = Math.round(settings.pollMinutes);
+    return el('span', {
+      className: 'status-chip',
+      textContent: `local · a cada ${minutes} min`,
+    });
   }
   if (collectorStatus && !collectorStatus.ok) {
     return el('span', {
@@ -420,27 +427,64 @@ function statusChip(): HTMLElement {
   });
 }
 
-function setupCard(): HTMLElement {
-  return el(
-    'section',
-    { className: 'card setup' },
-    el(
-      'div',
-      { className: 'card-head' },
-      el('h2', { textContent: 'Acompanhar com o Chrome fechado' }),
-    ),
+function numberField(
+  label: string,
+  key: 'idleMinutes' | 'idleCpuPercent' | 'reminderLeadHours',
+  min: number,
+  max: number,
+): HTMLElement {
+  const input = el('input', { type: 'number' });
+  input.min = String(min);
+  input.max = String(max);
+  input.value = String(settings[key]);
+  input.addEventListener('change', () => {
+    const value = Math.round(Number(input.value));
+    if (!Number.isFinite(value)) return;
+    settings = { ...settings, [key]: Math.min(max, Math.max(min, value)) };
+    void setStored('settings', settings);
+  });
+  return el('label', { className: 'goal' }, el('span', { textContent: label }), input);
+}
+
+function booleanToggle(label: string, key: 'idleAlert' | 'resetReminder'): HTMLElement {
+  const input = el('input', { type: 'checkbox' });
+  input.checked = settings[key];
+  input.addEventListener('change', () => {
+    settings = { ...settings, [key]: input.checked };
+    void setStored('settings', settings).then(() => requestRefresh());
+  });
+  return el('label', { className: 'toggle' }, input, el('span', { textContent: label }));
+}
+
+/** Intervalo de leitura em segundo plano, alerta de sessão parada e despertador da cota. */
+function monitorOptions(): HTMLElement {
+  const select = el('select', {});
+  for (const minutes of [1, 5, 10, 15, 30, 60]) {
+    const option = el('option', { textContent: `${minutes} min` });
+    option.value = String(minutes);
+    option.selected = settings.pollMinutes === minutes;
+    select.append(option);
+  }
+  select.addEventListener('change', () => {
+    settings = { ...settings, pollMinutes: Number(select.value) };
+    void setStored('settings', settings);
+  });
+  return card(
+    'Segundo plano e avisos',
     el('div', {
+      className: 'muted',
       textContent:
-        'Hoje só vejo o que acontece enquanto este Chrome está aberto, e commits não trazem CPU/RAM. Ligue o coletor (Cloudflare Worker gratuito) para somar interativas e commits separadamente, por 24 h e pela semana.',
+        'Com o Chrome aberto (mesmo sem o painel), a extensão lê o Kaggle neste intervalo. Intervalos maiores gastam menos, mas CPU/RAM viram estimativa.',
     }),
-    el(
-      'ol',
-      {},
-      el('li', { textContent: 'Publique o coletor (docs/COLETOR.md).' }),
-      el('li', {
-        textContent: 'Cole o endereço e a senha de leitura em Opções, no fim deste painel.',
-      }),
+    el('label', { className: 'field' }, el('span', { textContent: 'Ler a cada' }), select),
+    booleanToggle('Avisar quando uma sessão interativa estiver parada', 'idleAlert'),
+    numberField('Parada há (min)', 'idleMinutes', 5, 240),
+    numberField('CPU abaixo de (%)', 'idleCpuPercent', 1, 50),
+    booleanToggle(
+      'Despertador: avisar antes de a cota reiniciar e quando reiniciar',
+      'resetReminder',
     ),
+    numberField('Avisar quantas horas antes (0 desliga)', 'reminderLeadHours', 0, 72),
   );
 }
 
@@ -534,10 +578,29 @@ function render(): void {
     children.push(banner);
   }
 
+  const summary = collector ?? localSummary;
+  for (const warning of health) {
+    children.push(
+      el(
+        'div',
+        { className: 'banner' },
+        el('p', {
+          textContent: `O Kaggle pode ter mudado uma rota interna: ${warning.message}`,
+        }),
+        el('a', {
+          className: 'link-button',
+          href: `${REPO_URL}/issues/new?title=${encodeURIComponent(`Rota mudou: ${warning.route}`)}`,
+          target: '_blank',
+          textContent: 'Avisar no GitHub',
+        }),
+      ),
+    );
+  }
+
   if (!s?.quota) {
-    if (collector) {
+    if (summary) {
       children.push(
-        ...consumptionCards(collector, view, (next) => {
+        ...consumptionCards(summary, view, (next) => {
           view = next;
           render();
         }),
@@ -545,19 +608,17 @@ function render(): void {
     } else if (!s?.error) children.push(card('Carregando…'));
   } else {
     children.push(...quotaCards(s));
-    if (collector) {
+    if (summary) {
       children.push(
-        ...consumptionCards(collector, view, (next) => {
+        ...consumptionCards(summary, view, (next) => {
           view = next;
           render();
         }),
       );
-    } else {
-      children.push(setupCard());
     }
     children.push(liveCard(s));
 
-    if (!collector) {
+    if (!summary) {
       const accumulated = accumulatedCard(s);
       if (accumulated) children.push(accumulated);
       const week = weekCard(s);
@@ -585,6 +646,7 @@ function render(): void {
       toggle('Estimar CPU da semana (uma chamada por notebook)', 'weeklyCpu'),
       goalInput(),
     ),
+    monitorOptions(),
     collectorOptions(),
     el(
       'footer',
@@ -609,6 +671,8 @@ async function init(): Promise<void> {
   history = (await getStored('history')) ?? {};
   ledger = (await getStored('ledger')) ?? {};
   collector = await getStored('collector');
+  localSummary = await getStored('localSummary');
+  health = (await getStored('health')) ?? [];
   collectorStatus = await getStored('collectorStatus');
   render();
   requestRefresh();
@@ -620,6 +684,10 @@ async function init(): Promise<void> {
       history = (changes.history.newValue as Record<string, HistoryPoint[]> | undefined) ?? {};
     }
     if (changes.ledger) ledger = (changes.ledger.newValue as Ledger | undefined) ?? {};
+    if (changes.localSummary) {
+      localSummary = changes.localSummary.newValue as CollectorSummary | undefined;
+    }
+    if (changes.health) health = (changes.health.newValue as HealthWarning[] | undefined) ?? [];
     if (changes.collector) collector = changes.collector.newValue as CollectorSummary | undefined;
     if (changes.collectorStatus) {
       collectorStatus = changes.collectorStatus.newValue as typeof collectorStatus;

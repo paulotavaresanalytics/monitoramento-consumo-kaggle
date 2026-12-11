@@ -258,6 +258,40 @@ export function startOfLocalDay(ms: number, offsetMinutes: number): number {
   return Math.floor(shifted / DAY_MS) * DAY_MS - offsetMinutes * 60_000;
 }
 
+/** Segundos por dia de um notebook (histórico), a partir do início da semana. */
+export interface NotebookDay {
+  title: string;
+  /** Um valor por dia, em segundos de relógio. */
+  days: number[];
+  totalSeconds: number;
+}
+
+/** Histórico diário por notebook (interativas e commits juntos), os mais usados primeiro. */
+export function notebookDaily(
+  runs: RunRecord[],
+  start: number,
+  days: number,
+  now: number,
+  limit = 8,
+): NotebookDay[] {
+  const byTitle = new Map<string, number[]>();
+  for (const run of runs) {
+    const end = runEnd(run, now);
+    for (let i = 0; i < days; i++) {
+      const seconds =
+        overlapMs(run.startedAt, end, start + i * DAY_MS, start + (i + 1) * DAY_MS) / 1000;
+      if (seconds <= 0) continue;
+      const row = byTitle.get(run.title) ?? new Array<number>(days).fill(0);
+      row[i] = (row[i] ?? 0) + seconds;
+      byTitle.set(run.title, row);
+    }
+  }
+  return [...byTitle.entries()]
+    .map(([title, row]) => ({ title, days: row, totalSeconds: row.reduce((a, b) => a + b, 0) }))
+    .sort((a, b) => b.totalSeconds - a.totalSeconds)
+    .slice(0, limit);
+}
+
 /** Resposta do coletor (`GET /api/summary`). */
 export interface CollectorSummary {
   version: 1;
@@ -271,6 +305,12 @@ export interface CollectorSummary {
   windows: { h24: WindowSummary; week: WindowSummary };
   /** CPU e RAM médios por hora (últimas 24 h), só onde há leitura. */
   series: { t: number; kind: Kind; cpuPct: number; ramPct: number }[];
+  /** Histórico diário por notebook na semana da cota. */
+  history?: NotebookDay[];
+  /** `local`: montado pela extensão; `collector`: vindo do Worker. */
+  mode?: 'local' | 'collector';
+  /** Intervalo entre leituras no modo local (para avisar que CPU/RAM são estimativas). */
+  pollSeconds?: number;
   /** Última coleta bem-sucedida e último erro, se houver. */
   collectedAt?: string;
   backfillAt?: string;

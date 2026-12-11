@@ -57,6 +57,10 @@ Detalhes de comportamento:
 - O histórico do gráfico fica em `chrome.storage.local` (no máximo 40 leituras por sessão) e some quando a sessão termina.
 - O service worker registra no console (`chrome://extensions` → "service worker") uma linha por atualização e os erros, com o prefixo `[kaggle-monitor]`.
 
+## Modo local, avisos e despertador
+
+Sem coletor, a extensão lê o Kaggle em segundo plano (padrão: a cada 15 min, ajustável em **Segundo plano e avisos**) e monta o consumo acumulado sozinha. Isso só funciona com o Chrome aberto; o alarme do Chrome não tem limite máximo de intervalo, e o mínimo é 30 s. O mesmo painel avisa quando uma sessão interativa está parada, lembra do reinício da cota (alarme em horário exato) e mostra o uso por notebook ao longo da semana.
+
 ## Instalação (desenvolvimento)
 
 Pré-requisitos: Node.js 20+ e Google Chrome 116+.

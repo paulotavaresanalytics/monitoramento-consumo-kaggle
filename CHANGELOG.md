@@ -4,6 +4,16 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Adicionado (modo local, avisos e despertador)
+
+- **Modo local**: o painel "Consumo acumulado" (24 h e semana, interativas e commits separados) funciona sem coletor, montado dentro da extensão com o Chrome aberto. Commits vêm do histórico de versões do Kaggle.
+- **Leitura em segundo plano a cada 15 min** por padrão (opção de 1 a 60 min). Com intervalos grandes CPU/RAM são estimativas, e o painel avisa.
+- **Alerta de sessão parada**: notificação quando uma sessão interativa fica abaixo de X % de CPU (e GPU, se houver acelerador) por Y minutos.
+- **Despertador da cota**: alarmes em horário exato avisam N horas antes de a cota reiniciar (com o que sobra de GPU/TPU) e no reinício.
+- **Histórico por notebook**: horas por dia na semana da cota.
+- **Aviso de rota mudada**: se a cota ou os limites vierem vazios, o painel mostra um alerta com atalho para abrir uma issue.
+- Nova permissão `notifications`.
+
 ### Adicionado (coletor e consumo acumulado)
 
 - **Coletor** em Cloudflare Worker + D1 (`worker/`): acompanha cota, sessões e uso ao vivo a cada minuto sem o Chrome aberto, reconstrói o histórico de commits (retroativo) e guarda 24 h de leituras detalhadas (configurável).
