@@ -1,0 +1,25 @@
+# Coletor do Monitoramento de consumo - Kaggle (Cloudflare Workers, plano gratuito).
+# Crie o banco (npm run worker:db:create) e cole o database_id abaixo.
+name = "kaggle-monitor-collector"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Coleta a cada minuto; a segunda agenda reconstrói o histórico de commits (retroativo).
+[triggers]
+crons = ["* * * * *", "*/5 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kaggle-monitor"
+database_id = "COLE_AQUI_O_ID_DO_BANCO"
+
+[vars]
+# Horas de histórico detalhado (leituras de CPU/RAM). Padrão: 24.
+RETENTION_HOURS = "24"
+# Notebooks consultados por execução do backfill (limite de 50 subrequisições no plano gratuito).
+BACKFILL_BATCH = "8"
+
+# Segredos (não ficam neste arquivo):
+#   npx wrangler secret put KAGGLE_COOKIE   # cabeçalho Cookie completo do kaggle.com logado
+#   npx wrangler secret put READ_TOKEN      # senha que a extensão usa para ler o resumo
+#   npx wrangler secret put INGEST_TOKEN    # senha do repórter dentro do notebook (opcional)

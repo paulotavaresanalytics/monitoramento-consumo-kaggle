@@ -1,3 +1,5 @@
+import { fetchCollectorSummary } from '../collector/client';
+import type { CollectorSummary } from '../kaggle/aggregate';
 import { fetchCommitRuns, fetchMyKernelIds, fetchQuota, fetchSessions } from '../kaggle/api';
 import { toSnapshotError } from '../kaggle/client';
 import { fetchResourceUsage, forgetCredentialsExcept } from '../kaggle/firebase';
@@ -51,10 +53,30 @@ async function loadCommitRuns(now: Date): Promise<CommitRun[]> {
   return runs;
 }
 
+/** Lê o coletor (se configurado) e guarda o resultado; nunca lança. */
+async function loadCollector(
+  settings: Awaited<ReturnType<typeof getSettings>>,
+  now: Date,
+): Promise<CollectorSummary | null> {
+  if (!settings.collectorUrl) return null;
+  try {
+    const summary = await fetchCollectorSummary(settings.collectorUrl, settings.collectorToken);
+    await setStored('collector', summary);
+    await setStored('collectorStatus', { ok: true, at: now.toISOString() });
+    return summary;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('[kaggle-monitor] coletor:', message);
+    await setStored('collectorStatus', { ok: false, at: now.toISOString(), error: message });
+    return (await getStored('collector')) ?? null;
+  }
+}
+
 async function run(): Promise<Snapshot> {
   const now = new Date();
   const settings = await getSettings();
   const previous = await getStored('snapshot');
+  const collectorPromise = loadCollector(settings, now);
 
   try {
     const [quota, { sessions, limits }] = await Promise.all([fetchQuota(), fetchSessions()]);
@@ -95,6 +117,7 @@ async function run(): Promise<Snapshot> {
       weeklyCpu = undefined;
     }
 
+    await collectorPromise;
     const snapshot: Snapshot = {
       updatedAt: now.toISOString(),
       quota,
@@ -111,6 +134,21 @@ async function run(): Promise<Snapshot> {
     return snapshot;
   } catch (error) {
     console.error('[kaggle-monitor] falha ao atualizar:', error);
+    // Sem login do Kaggle neste Chrome, o coletor ainda mostra cota e sessões.
+    const collector = await collectorPromise;
+    if (collector?.quota) {
+      const fallback: Snapshot = {
+        updatedAt: collector.collectedAt ?? collector.generatedAt,
+        quota: collector.quota,
+        ...(collector.limits ? { limits: collector.limits } : {}),
+        sessions: collector.sessions,
+        usage: collector.live,
+        ...(previous?.weeklyCpu ? { weeklyCpu: previous.weeklyCpu } : {}),
+      };
+      await setStored('snapshot', fallback);
+      await updateBadge(fallback);
+      return fallback;
+    }
     const snapshot: Snapshot = {
       sessions: previous?.sessions ?? [],
       usage: previous?.usage ?? {},

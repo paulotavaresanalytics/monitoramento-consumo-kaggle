@@ -1,3 +1,5 @@
+import { fetchCollectorSummary, normalizeCollectorUrl } from '../collector/client';
+import type { CollectorSummary } from '../kaggle/aggregate';
 import { CPU_CORES } from '../kaggle/history';
 import { summarizeWeek, type Ledger } from '../kaggle/ledger';
 import type {
@@ -26,6 +28,7 @@ import {
   type Settings,
 } from '../shared/storage';
 import { areaChart, barChart, calendar, COLORS, donut } from './charts';
+import { consumptionCards, type View } from './consumption';
 import { bar, el, usageTone } from './dom';
 
 const REPO_URL = 'https://github.com/paulotavaresanalytics/monitoramento-consumo-kaggle';
@@ -40,6 +43,10 @@ let snapshot: Snapshot | undefined;
 let history: Record<string, HistoryPoint[]> = {};
 let ledger: Ledger = {};
 let settings: Settings = DEFAULT_SETTINGS;
+let collector: CollectorSummary | undefined;
+let collectorStatus: { ok: boolean; at: string; error?: string } | undefined;
+let view: View = 'h24';
+let testMessage = '';
 
 const secondsSince = (iso: string) => (Date.now() - new Date(iso).getTime()) / 1000;
 
@@ -395,7 +402,105 @@ function goalInput(): HTMLElement {
   );
 }
 
+function statusChip(): HTMLElement {
+  if (!settings.collectorUrl) {
+    return el('span', { className: 'status-chip', textContent: 'só neste Chrome' });
+  }
+  if (collectorStatus && !collectorStatus.ok) {
+    return el('span', {
+      className: 'status-chip bad',
+      textContent: 'coletor com erro',
+      title: collectorStatus.error ?? '',
+    });
+  }
+  const at = collector?.collectedAt ? secondsSince(collector.collectedAt) : null;
+  return el('span', {
+    className: 'status-chip ok',
+    textContent: at === null ? 'coletor' : `coletor · ${formatAge(at)}`,
+  });
+}
+
+function setupCard(): HTMLElement {
+  return el(
+    'section',
+    { className: 'card setup' },
+    el(
+      'div',
+      { className: 'card-head' },
+      el('h2', { textContent: 'Acompanhar com o Chrome fechado' }),
+    ),
+    el('div', {
+      textContent:
+        'Hoje só vejo o que acontece enquanto este Chrome está aberto, e commits não trazem CPU/RAM. Ligue o coletor (Cloudflare Worker gratuito) para somar interativas e commits separadamente, por 24 h e pela semana.',
+    }),
+    el(
+      'ol',
+      {},
+      el('li', { textContent: 'Publique o coletor (docs/COLETOR.md).' }),
+      el('li', {
+        textContent: 'Cole o endereço e a senha de leitura em Opções, no fim deste painel.',
+      }),
+    ),
+  );
+}
+
+function collectorOptions(): HTMLElement {
+  const url = el('input', { type: 'url' });
+  url.placeholder = 'https://kaggle-monitor-collector.seu-usuario.workers.dev';
+  url.value = settings.collectorUrl;
+  url.autocomplete = 'off';
+  const token = el('input', { type: 'password' });
+  token.placeholder = 'READ_TOKEN';
+  token.value = settings.collectorToken;
+  token.autocomplete = 'off';
+  const message = el('span', { className: 'muted', textContent: testMessage });
+
+  const save = el('button', { type: 'button', textContent: 'Salvar e testar' });
+  save.addEventListener('click', () => {
+    const origin = normalizeCollectorUrl(url.value);
+    if (url.value.trim() && !origin) {
+      testMessage = 'Endereço inválido: use https://…';
+      render();
+      return;
+    }
+    settings = { ...settings, collectorUrl: origin ?? '', collectorToken: token.value.trim() };
+    testMessage = 'Testando…';
+    void setStored('settings', settings)
+      .then(async () => {
+        if (!origin) {
+          collector = undefined;
+          testMessage = 'Coletor desligado.';
+          return;
+        }
+        await fetchCollectorSummary(origin, settings.collectorToken);
+        testMessage = 'Conectado.';
+        requestRefresh();
+      })
+      .catch((error: unknown) => {
+        testMessage = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => render());
+  });
+
+  return el(
+    'section',
+    { className: 'card' },
+    el('div', { className: 'card-head' }, el('h2', { textContent: 'Coletor (Cloudflare)' })),
+    el('div', {
+      className: 'muted',
+      textContent:
+        'Roda 24 h por dia, sem o Chrome. A senha fica só neste navegador e vai apenas ao seu coletor.',
+    }),
+    el('label', { className: 'field' }, el('span', { textContent: 'Endereço' }), url),
+    el('label', { className: 'field' }, el('span', { textContent: 'Senha de leitura' }), token),
+    el('div', { className: 'field-actions' }, save, message),
+  );
+}
+
 function render(): void {
+  // Não redesenha enquanto você digita em um campo de texto (apagaria o que foi escrito).
+  const focused = document.activeElement;
+  if (focused instanceof HTMLInputElement && focused.type !== 'checkbox') return;
   const s = snapshot;
   const scrollTop = document.body.scrollTop || document.documentElement.scrollTop;
   const children: HTMLElement[] = [];
@@ -405,10 +510,12 @@ function render(): void {
       'header',
       {},
       el('h1', { textContent: 'Kaggle: consumo' }),
-      el('span', {
-        className: 'muted',
-        textContent: s?.updatedAt ? `Atualizado às ${formatClock(new Date(s.updatedAt))}` : '',
-      }),
+      el(
+        'span',
+        { className: 'muted' },
+        statusChip(),
+        s?.updatedAt ? `  ${formatClock(new Date(s.updatedAt))}` : '',
+      ),
     ),
   );
 
@@ -428,15 +535,34 @@ function render(): void {
   }
 
   if (!s?.quota) {
-    if (!s?.error) children.push(card('Carregando…'));
+    if (collector) {
+      children.push(
+        ...consumptionCards(collector, view, (next) => {
+          view = next;
+          render();
+        }),
+      );
+    } else if (!s?.error) children.push(card('Carregando…'));
   } else {
-    children.push(...quotaCards(s), liveCard(s));
+    children.push(...quotaCards(s));
+    if (collector) {
+      children.push(
+        ...consumptionCards(collector, view, (next) => {
+          view = next;
+          render();
+        }),
+      );
+    } else {
+      children.push(setupCard());
+    }
+    children.push(liveCard(s));
 
-    const accumulated = accumulatedCard(s);
-    if (accumulated) children.push(accumulated);
-
-    const week = weekCard(s);
-    if (week) children.push(week);
+    if (!collector) {
+      const accumulated = accumulatedCard(s);
+      if (accumulated) children.push(accumulated);
+      const week = weekCard(s);
+      if (week) children.push(week);
+    }
 
     const limits = card('Limites simultâneos');
     for (const [label, used, max] of countSessions(s.sessions, s.limits)) {
@@ -459,6 +585,7 @@ function render(): void {
       toggle('Estimar CPU da semana (uma chamada por notebook)', 'weeklyCpu'),
       goalInput(),
     ),
+    collectorOptions(),
     el(
       'footer',
       {},
@@ -481,6 +608,8 @@ async function init(): Promise<void> {
   snapshot = await getStored('snapshot');
   history = (await getStored('history')) ?? {};
   ledger = (await getStored('ledger')) ?? {};
+  collector = await getStored('collector');
+  collectorStatus = await getStored('collectorStatus');
   render();
   requestRefresh();
 
@@ -491,6 +620,10 @@ async function init(): Promise<void> {
       history = (changes.history.newValue as Record<string, HistoryPoint[]> | undefined) ?? {};
     }
     if (changes.ledger) ledger = (changes.ledger.newValue as Ledger | undefined) ?? {};
+    if (changes.collector) collector = changes.collector.newValue as CollectorSummary | undefined;
+    if (changes.collectorStatus) {
+      collectorStatus = changes.collectorStatus.newValue as typeof collectorStatus;
+    }
     if (changes.settings)
       settings = { ...DEFAULT_SETTINGS, ...(changes.settings.newValue as Partial<Settings>) };
     render();

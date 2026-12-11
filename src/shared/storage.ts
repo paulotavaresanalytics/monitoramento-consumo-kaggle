@@ -1,3 +1,4 @@
+import type { CollectorSummary } from '../kaggle/aggregate';
 import type { Ledger } from '../kaggle/ledger';
 import type { CommitRun, HistoryPoint, InteractiveWindow, Snapshot } from '../kaggle/types';
 
@@ -8,12 +9,18 @@ export interface Settings {
   weeklyCpu: boolean;
   /** Meta semanal em horas de sessão com a máquina cheia (base do % de CPU e RAM). */
   weeklyGoalHours: number;
+  /** Endereço do coletor (Cloudflare Worker) que acompanha o Kaggle com o Chrome fechado. */
+  collectorUrl: string;
+  /** Senha de leitura do coletor (`READ_TOKEN`). */
+  collectorToken: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   liveUsage: true,
   weeklyCpu: true,
   weeklyGoalHours: 100,
+  collectorUrl: '',
+  collectorToken: '',
 };
 
 interface CommitCache {
@@ -30,6 +37,9 @@ interface Stored {
   history: Record<string, HistoryPoint[]>;
   /** Consumo acumulado de CPU e RAM por notebook e por dia. */
   ledger: Ledger;
+  /** Último resumo lido do coletor. */
+  collector: CollectorSummary;
+  collectorStatus: { ok: boolean; at: string; error?: string };
 }
 
 export async function getStored<K extends keyof Stored>(key: K): Promise<Stored[K] | undefined> {

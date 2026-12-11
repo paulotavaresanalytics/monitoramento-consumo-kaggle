@@ -6,6 +6,9 @@ export const COLORS = {
   /** CPU e RAM têm cores próprias para não se confundir com GPU/TPU (azul e âmbar). */
   cpu: '#0f9d8a',
   ram: '#8a4fd3',
+  /** Interativas e commits têm cores próprias nos gráficos de consumo acumulado. */
+  interactive: '#3b6fd8',
+  batch: '#d9480f',
   track: '#e6eaf2',
   grid: '#dfe5ef',
   text: '#6b7488',
@@ -234,4 +237,95 @@ export function calendar(today: Date, windowStart: Date, windowEnd: Date): HTMLE
     grid.append(el('span', { className: classes.join(' '), textContent: String(day) }));
   }
   return grid;
+}
+
+export interface StackedBar {
+  label: string;
+  /** Horas da primeira série (embaixo). */
+  first: number;
+  /** Horas da segunda série (em cima). */
+  second: number;
+  tooltip: string;
+}
+
+/** Barras empilhadas em horas (interativas embaixo, commits em cima); `null` se não há barras. */
+export function stackedBars(
+  bars: StackedBar[],
+  colors: [string, string],
+  label: string,
+  labelEvery = 1,
+): SVGSVGElement | null {
+  if (bars.length === 0) return null;
+  const height = 130;
+  const left = 30;
+  const top = 10;
+  const bottom = 20;
+  const plotHeight = height - top - bottom;
+  const max = niceMax(Math.max(1, ...bars.map((b) => b.first + b.second)));
+  const svg = svgEl('svg', {
+    viewBox: `0 0 ${WIDTH} ${height}`,
+    width: '100%',
+    role: 'img',
+    'aria-label': label,
+  });
+  for (const fraction of [0, 0.5, 1]) {
+    const y = top + plotHeight * (1 - fraction);
+    svg.append(
+      svgEl('line', { x1: left, x2: WIDTH, y1: y, y2: y, stroke: COLORS.grid, 'stroke-width': 1 }),
+      svgEl(
+        'text',
+        { x: left - 6, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: COLORS.text },
+        `${Math.round(max * fraction)}h`,
+      ),
+    );
+  }
+  const slot = (WIDTH - left) / bars.length;
+  const barWidth = Math.max(3, slot * 0.68);
+  bars.forEach((bar, index) => {
+    const x = left + slot * index + (slot - barWidth) / 2;
+    const firstHeight = (bar.first / max) * plotHeight;
+    const secondHeight = (bar.second / max) * plotHeight;
+    const group = svgEl('g', {}, svgEl('title', {}, bar.tooltip));
+    if (firstHeight > 0) {
+      group.append(
+        svgEl('rect', {
+          x,
+          y: top + plotHeight - firstHeight,
+          width: barWidth,
+          height: Math.max(1, firstHeight),
+          rx: 2,
+          fill: colors[0],
+        }),
+      );
+    }
+    if (secondHeight > 0) {
+      group.append(
+        svgEl('rect', {
+          x,
+          y: top + plotHeight - firstHeight - secondHeight,
+          width: barWidth,
+          height: Math.max(1, secondHeight),
+          rx: 2,
+          fill: colors[1],
+        }),
+      );
+    }
+    svg.append(group);
+    if (index % labelEvery === 0) {
+      svg.append(
+        svgEl(
+          'text',
+          {
+            x: x + barWidth / 2,
+            y: height - 6,
+            'text-anchor': 'middle',
+            'font-size': 9,
+            fill: COLORS.text,
+          },
+          bar.label,
+        ),
+      );
+    }
+  });
+  return svg;
 }

@@ -4,6 +4,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Adicionado (coletor e consumo acumulado)
+
+- **Coletor** em Cloudflare Worker + D1 (`worker/`): acompanha cota, sessões e uso ao vivo a cada minuto sem o Chrome aberto, reconstrói o histórico de commits (retroativo) e guarda 24 h de leituras detalhadas (configurável).
+- Popup com **Consumo acumulado** em 24 h e na semana da cota, com **sessões interativas e commits separados** (CPU, RAM, GPU e TPU), gráfico de horas empilhadas e lista por notebook.
+- Opção **Coletor (Cloudflare)** no popup; se o login do Kaggle faltar neste Chrome, cota e sessões vêm do coletor.
+- **Repórter** (`scripts/kaggle_reporter.py`) para medir CPU e RAM de commits de dentro do notebook.
+- Documentação em `docs/COLETOR.md`.
+
 ### Alterado
 
 - Popup redesenhado como painel de cartões empilhados (barras, anel, área e calendário), com a mesma largura de 380 px, altura fixa de 600 px e barra de rolagem.

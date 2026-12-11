@@ -22,6 +22,15 @@ Extensão do Google Chrome que mostra, na barra do navegador, **quanto você já
 
 O ícone da extensão exibe as horas de GPU que restam (verde, âmbar ou vermelho conforme a proporção).
 
+### Consumo acumulado, interativas x commits (coletor)
+
+Com o **coletor** ligado (um Cloudflare Worker gratuito na sua conta, veja [`docs/COLETOR.md`](docs/COLETOR.md)), o consumo é acompanhado **mesmo com o Chrome fechado** e o popup mostra, em janelas de **24 h** e da **semana da cota**, dois grupos separados:
+
+- **Sessões interativas**: CPU e RAM medidos, mais tempo com GPU/TPU.
+- **Commits**: tempo real do worker (inclusive de dias anteriores, pelo histórico de versões) e tempo com GPU/TPU. CPU/RAM de commit só existem com o [repórter](docs/COLETOR.md#repórter-de-cpu-e-ram-nos-commits) dentro do notebook; sem ele aparecem como "n/d", porque o Kaggle não publica esse dado.
+
+Sem coletor, tudo continua funcionando só enquanto o Chrome está aberto (modo local abaixo).
+
 ### Layout do popup
 
 O popup é um painel em cartões brancos sobre fundo claro, com a paleta azul-marinho e âmbar, um abaixo do outro. Mantém 380 px de largura e 600 px de altura (o máximo do Chrome); o que passa disso rola numa barra de rolagem lateral.
@@ -85,6 +94,8 @@ O Chrome não roda dentro do Codespace. Para testar a extensão de verdade, rode
 | `npm run lint` / `npm run format` | ESLint / Prettier                                            |
 | `npm run icons`                   | Regera os ícones (Pillow)                                    |
 | `npm run package`                 | Gera `monitoramento-consumo-kaggle.zip` pronto para carregar |
+| `npm run worker:dev`              | Coletor local (`wrangler dev`) para testar                   |
+| `npm run worker:deploy`           | Publica o coletor na sua conta da Cloudflare                 |
 
 ## Como funciona
 
@@ -115,6 +126,8 @@ src/
   kaggle/       cliente da API, Firestore, parsing e cálculo semanal (puro, testado)
   popup/        interface (HTML, CSS e TypeScript sem framework)
   shared/       formatação e armazenamento
+  collector/    cliente do coletor (leitura do resumo)
+worker/         coletor (Cloudflare Worker + D1): coleta, backfill de commits, API
 tests/          testes unitários
 docs/           arquitetura, API do Kaggle, limites
 scripts/        gerador de ícones
@@ -136,7 +149,7 @@ TypeScript (strict) · Vite + [CRXJS](https://crxjs.dev) · Manifest V3 · Vites
 ## Status e limitações
 
 - **Rotas não documentadas.** Tudo vem de endpoints internos do Kaggle (`/api/i/…`) e de um documento do Firestore usado pelo editor. Eles **podem mudar sem aviso**, e a extensão pode parar de funcionar até ser atualizada. O projeto **não é afiliado ao Kaggle nem ao Google**, e o uso é por sua conta. Confira os termos de uso do Kaggle.
-- **Commits não têm CPU/RAM ao vivo.** O Kaggle só publica esse uso para sessões interativas.
+- **Commits não têm CPU/RAM ao vivo.** O Kaggle só publica esse uso para sessões interativas; para commits, use o repórter (veja acima).
 - **Não há limite diário.** O Kaggle tem cota **semanal** de GPU (30 h) e TPU (20 h); CPU não tem cota.
 - **CPU semanal é estimativa.** Sessões interativas só entram depois que a extensão as viu.
 - **Ainda não validado como extensão instalada:** o envio do cookie de sessão (`SameSite=Strict`) pelo service worker. Se falhar, a alternativa é injetar um script na página do Kaggle (veja [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md)).

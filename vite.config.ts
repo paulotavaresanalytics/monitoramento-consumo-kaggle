@@ -14,7 +14,7 @@ export default defineConfig({
     hmr: { port: 5173 },
   },
   test: {
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'worker/tests/**/*.test.ts'],
     environment: 'node',
   },
 });
