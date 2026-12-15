@@ -60,3 +60,8 @@ export function formatPercent(value: number): string {
 export function formatGbHours(byteSeconds: number): string {
   return `${(byteSeconds / 1024 ** 3 / 3600).toFixed(1).replace('.', ',')} GB·h`;
 }
+
+/** Segundos de núcleo em núcleo-hora (`12,3 núcleo·h`). */
+export function formatCoreHours(coreSeconds: number): string {
+  return `${(coreSeconds / 3600).toFixed(1).replace('.', ',')} núcleo·h`;
+}

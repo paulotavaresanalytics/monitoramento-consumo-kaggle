@@ -1,3 +1,4 @@
+import type { ConsumptionSummary } from '../kaggle/aggregate';
 import { CPU_CORES } from '../kaggle/history';
 import { summarizeWeek, type Ledger } from '../kaggle/ledger';
 import type {
@@ -26,6 +27,9 @@ import {
   type Settings,
 } from '../shared/storage';
 import { areaChart, barChart, calendar, COLORS, donut } from './charts';
+import type { HealthWarning } from '../kaggle/health';
+import { EMPTY_DRIVE, type DriveState } from '../storage/guard';
+import { consumptionCards, type View } from './consumption';
 import { bar, el, usageTone } from './dom';
 
 const REPO_URL = 'https://github.com/paulotavaresanalytics/monitoramento-consumo-kaggle';
@@ -40,6 +44,14 @@ let snapshot: Snapshot | undefined;
 let history: Record<string, HistoryPoint[]> = {};
 let ledger: Ledger = {};
 let settings: Settings = DEFAULT_SETTINGS;
+let localSummary: ConsumptionSummary | undefined;
+let health: HealthWarning[] = [];
+let driveState: DriveState = EMPTY_DRIVE;
+let usedBytes = 0;
+let quotaBytes = 10 * 1024 * 1024;
+let driveMessage = '';
+let driveBusy = false;
+let view: View = 'h24';
 
 const secondsSince = (iso: string) => (Date.now() - new Date(iso).getTime()) / 1000;
 
@@ -395,7 +407,155 @@ function goalInput(): HTMLElement {
   );
 }
 
+function statusChip(): HTMLElement {
+  const minutes = Math.round(settings.pollMinutes);
+  return el('span', { className: 'status-chip', textContent: `a cada ${minutes} min` });
+}
+
+async function loadUsage(): Promise<void> {
+  usedBytes = await chrome.storage.local.getBytesInUse(null);
+  quotaBytes = chrome.storage.local.QUOTA_BYTES || quotaBytes;
+}
+
+async function connectDrive(): Promise<void> {
+  driveBusy = true;
+  driveMessage = 'Aguardando a permissão do Google…';
+  render();
+  const outcome = (await chrome.runtime
+    .sendMessage({ type: 'drive-connect' })
+    .catch(() => null)) as { kind?: string; message?: string; fileName?: string } | null;
+  driveBusy = false;
+  if (!outcome) driveMessage = 'Não consegui falar com a extensão. Tente de novo.';
+  else if (outcome.kind === 'archived') driveMessage = `Enviado para o Drive: ${outcome.fileName}`;
+  else if (outcome.kind === 'failed') driveMessage = outcome.message ?? 'Falha ao enviar ao Drive.';
+  else if (outcome.kind === 'needs-auth') driveMessage = 'A permissão do Google não foi concedida.';
+  else driveMessage = 'Drive conectado. Nada antigo para enviar agora.';
+  await loadUsage();
+  render();
+}
+
+/** Espaço usado no Chrome e a cópia no Google Drive (pasta "App de Consumo - Kaggle"). */
+function storageCard(): HTMLElement {
+  const percent = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
+  const tone = percent >= 95 ? 'bad' : percent >= settings.storageLimitPercent ? 'warn' : 'ok';
+  const children: (HTMLElement | false)[] = [
+    el('div', {
+      className: 'muted',
+      textContent: `${formatBytes(usedBytes)} de ${formatBytes(quotaBytes)} no Chrome (${percent.toFixed(1)}%). Ao passar de ${settings.storageLimitPercent}%, o histórico antigo vai para o seu Google Drive.`,
+    }),
+    bar(percent, tone),
+  ];
+  if (driveState.needsAuth) {
+    children.push(
+      el('div', {
+        className: 'banner',
+        textContent: 'O limite chegou. Autorize o Google Drive para guardar o histórico antigo.',
+      }),
+    );
+  }
+  if (driveState.lastArchiveAt) {
+    children.push(
+      el('div', {
+        className: 'muted',
+        textContent: `${driveState.files} arquivo(s) no Drive. Último: ${driveState.lastFileName ?? ''} (${formatClock(new Date(driveState.lastArchiveAt))})`,
+      }),
+    );
+  }
+  if (driveState.folderId) {
+    children.push(
+      el('a', {
+        className: 'link-button',
+        href: `https://drive.google.com/drive/folders/${encodeURIComponent(driveState.folderId)}`,
+        target: '_blank',
+        textContent: 'Abrir a pasta no Drive',
+      }),
+    );
+  }
+  const button = el('button', {
+    type: 'button',
+    className: 'link-button',
+    textContent: driveState.folderId ? 'Arquivar agora no Drive' : 'Conectar ao Google Drive',
+  });
+  button.disabled = driveBusy;
+  button.addEventListener('click', () => void connectDrive());
+  children.push(button);
+  if (driveMessage) children.push(el('div', { className: 'muted', textContent: driveMessage }));
+  if (driveState.lastError && !driveMessage) {
+    children.push(el('div', { className: 'muted stale', textContent: driveState.lastError }));
+  }
+  children.push(booleanToggle('Permitir cópia no Google Drive', 'driveBackup'));
+  children.push(numberField('Limite do armazenamento (%)', 'storageLimitPercent', 20, 95));
+  return card('Armazenamento', ...children);
+}
+
+function numberField(
+  label: string,
+  key: 'idleMinutes' | 'idleCpuPercent' | 'reminderLeadHours' | 'storageLimitPercent',
+  min: number,
+  max: number,
+): HTMLElement {
+  const input = el('input', { type: 'number' });
+  input.min = String(min);
+  input.max = String(max);
+  input.value = String(settings[key]);
+  input.addEventListener('change', () => {
+    const value = Math.round(Number(input.value));
+    if (!Number.isFinite(value)) return;
+    settings = { ...settings, [key]: Math.min(max, Math.max(min, value)) };
+    void setStored('settings', settings);
+  });
+  return el('label', { className: 'goal' }, el('span', { textContent: label }), input);
+}
+
+function booleanToggle(
+  label: string,
+  key: 'idleAlert' | 'resetReminder' | 'driveBackup',
+): HTMLElement {
+  const input = el('input', { type: 'checkbox' });
+  input.checked = settings[key];
+  input.addEventListener('change', () => {
+    settings = { ...settings, [key]: input.checked };
+    void setStored('settings', settings).then(() => requestRefresh());
+  });
+  return el('label', { className: 'toggle' }, input, el('span', { textContent: label }));
+}
+
+/** Intervalo de leitura em segundo plano, alerta de sessão parada e despertador da cota. */
+function monitorOptions(): HTMLElement {
+  const select = el('select', {});
+  for (const minutes of [1, 5, 10, 15, 30, 60]) {
+    const option = el('option', { textContent: `${minutes} min` });
+    option.value = String(minutes);
+    option.selected = settings.pollMinutes === minutes;
+    select.append(option);
+  }
+  select.addEventListener('change', () => {
+    settings = { ...settings, pollMinutes: Number(select.value) };
+    void setStored('settings', settings);
+  });
+  return card(
+    'Segundo plano e avisos',
+    el('div', {
+      className: 'muted',
+      textContent:
+        'Com o Chrome aberto (mesmo sem o painel), a extensão lê o Kaggle neste intervalo. Intervalos maiores gastam menos, mas CPU/RAM viram estimativa.',
+    }),
+    el('label', { className: 'field' }, el('span', { textContent: 'Ler a cada' }), select),
+    booleanToggle('Avisar quando uma sessão interativa estiver parada', 'idleAlert'),
+    numberField('Parada há (min)', 'idleMinutes', 5, 240),
+    numberField('CPU abaixo de (%)', 'idleCpuPercent', 1, 50),
+    booleanToggle(
+      'Despertador: avisar antes de a cota reiniciar e quando reiniciar',
+      'resetReminder',
+    ),
+    numberField('Avisar quantas horas antes (0 desliga)', 'reminderLeadHours', 0, 72),
+  );
+}
+
 function render(): void {
+  // Não redesenha enquanto você digita em um campo de texto (apagaria o que foi escrito).
+  const focused = document.activeElement;
+  if (focused instanceof HTMLInputElement && focused.type !== 'checkbox') return;
   const s = snapshot;
   const scrollTop = document.body.scrollTop || document.documentElement.scrollTop;
   const children: HTMLElement[] = [];
@@ -405,10 +565,12 @@ function render(): void {
       'header',
       {},
       el('h1', { textContent: 'Kaggle: consumo' }),
-      el('span', {
-        className: 'muted',
-        textContent: s?.updatedAt ? `Atualizado às ${formatClock(new Date(s.updatedAt))}` : '',
-      }),
+      el(
+        'span',
+        { className: 'muted' },
+        statusChip(),
+        s?.updatedAt ? `  ${formatClock(new Date(s.updatedAt))}` : '',
+      ),
     ),
   );
 
@@ -427,16 +589,52 @@ function render(): void {
     children.push(banner);
   }
 
+  const summary = localSummary;
+  for (const warning of health) {
+    children.push(
+      el(
+        'div',
+        { className: 'banner' },
+        el('p', {
+          textContent: `O Kaggle pode ter mudado uma rota interna: ${warning.message}`,
+        }),
+        el('a', {
+          className: 'link-button',
+          href: `${REPO_URL}/issues/new?title=${encodeURIComponent(`Rota mudou: ${warning.route}`)}`,
+          target: '_blank',
+          textContent: 'Avisar no GitHub',
+        }),
+      ),
+    );
+  }
+
   if (!s?.quota) {
-    if (!s?.error) children.push(card('Carregando…'));
+    if (summary) {
+      children.push(
+        ...consumptionCards(summary, view, (next) => {
+          view = next;
+          render();
+        }),
+      );
+    } else if (!s?.error) children.push(card('Carregando…'));
   } else {
-    children.push(...quotaCards(s), liveCard(s));
+    children.push(...quotaCards(s));
+    if (summary) {
+      children.push(
+        ...consumptionCards(summary, view, (next) => {
+          view = next;
+          render();
+        }),
+      );
+    }
+    children.push(liveCard(s));
 
-    const accumulated = accumulatedCard(s);
-    if (accumulated) children.push(accumulated);
-
-    const week = weekCard(s);
-    if (week) children.push(week);
+    if (!summary) {
+      const accumulated = accumulatedCard(s);
+      if (accumulated) children.push(accumulated);
+      const week = weekCard(s);
+      if (week) children.push(week);
+    }
 
     const limits = card('Limites simultâneos');
     for (const [label, used, max] of countSessions(s.sessions, s.limits)) {
@@ -459,6 +657,8 @@ function render(): void {
       toggle('Estimar CPU da semana (uma chamada por notebook)', 'weeklyCpu'),
       goalInput(),
     ),
+    monitorOptions(),
+    storageCard(),
     el(
       'footer',
       {},
@@ -481,6 +681,10 @@ async function init(): Promise<void> {
   snapshot = await getStored('snapshot');
   history = (await getStored('history')) ?? {};
   ledger = (await getStored('ledger')) ?? {};
+  localSummary = await getStored('localSummary');
+  health = (await getStored('health')) ?? [];
+  driveState = (await getStored('drive')) ?? EMPTY_DRIVE;
+  await loadUsage();
   render();
   requestRefresh();
 
@@ -491,6 +695,13 @@ async function init(): Promise<void> {
       history = (changes.history.newValue as Record<string, HistoryPoint[]> | undefined) ?? {};
     }
     if (changes.ledger) ledger = (changes.ledger.newValue as Ledger | undefined) ?? {};
+    if (changes.localSummary) {
+      localSummary = changes.localSummary.newValue as ConsumptionSummary | undefined;
+    }
+    if (changes.drive)
+      driveState = (changes.drive.newValue as DriveState | undefined) ?? EMPTY_DRIVE;
+    void loadUsage();
+    if (changes.health) health = (changes.health.newValue as HealthWarning[] | undefined) ?? [];
     if (changes.settings)
       settings = { ...DEFAULT_SETTINGS, ...(changes.settings.newValue as Partial<Settings>) };
     render();

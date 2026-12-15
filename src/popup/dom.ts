@@ -25,7 +25,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 export function bar(
   percent: number,
   tone: '' | 'ok' | 'warn' | 'bad' = '',
-  kind: '' | 'cpu' | 'ram' = '',
+  kind: '' | 'cpu' | 'ram' | 'batch' | 'interactive' = '',
 ): HTMLElement {
   const fill = el('span');
   fill.style.width = `${Math.min(100, Math.max(0, percent)).toFixed(1)}%`;

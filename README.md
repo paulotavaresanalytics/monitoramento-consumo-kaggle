@@ -22,6 +22,15 @@ Extensão do Google Chrome que mostra, na barra do navegador, **quanto você já
 
 O ícone da extensão exibe as horas de GPU que restam (verde, âmbar ou vermelho conforme a proporção).
 
+### Consumo acumulado, interativas x commits
+
+O popup mostra, em janelas de **24 h** e da **semana da cota**, dois grupos separados:
+
+- **Sessões interativas**: CPU e RAM medidos, mais tempo com GPU/TPU.
+- **Commits**: tempo real do worker do Kaggle (inclusive de dias anteriores, pelo histórico de versões) e tempo com GPU/TPU. CPU/RAM de commit aparecem como "n/d", porque o Kaggle não publica esse dado.
+
+Tudo é calculado dentro da extensão e só avança enquanto o Chrome está aberto.
+
 ### Layout do popup
 
 O popup é um painel em cartões brancos sobre fundo claro, com a paleta azul-marinho e âmbar, um abaixo do outro. Mantém 380 px de largura e 600 px de altura (o máximo do Chrome); o que passa disso rola numa barra de rolagem lateral.
@@ -47,6 +56,10 @@ Detalhes de comportamento:
 - Cada sessão mostra **há quanto tempo foi a última leitura** de uso. Com mais de 5 minutos, aparece destacada como "leitura antiga", porque a sessão pode estar parada e o valor deixou de ser atual.
 - O histórico do gráfico fica em `chrome.storage.local` (no máximo 40 leituras por sessão) e some quando a sessão termina.
 - O service worker registra no console (`chrome://extensions` → "service worker") uma linha por atualização e os erros, com o prefixo `[kaggle-monitor]`.
+
+## Segundo plano, avisos e despertador
+
+A extensão lê o Kaggle em segundo plano (padrão: a cada 15 min, ajustável em **Segundo plano e avisos**) e monta o consumo acumulado sozinha. Isso só funciona com o Chrome aberto; o alarme do Chrome não tem limite máximo de intervalo, e o mínimo é 30 s. O mesmo painel avisa quando uma sessão interativa está parada, lembra do reinício da cota (alarme em horário exato) e mostra o uso por notebook ao longo da semana.
 
 ## Instalação (desenvolvimento)
 
@@ -86,6 +99,10 @@ O Chrome não roda dentro do Codespace. Para testar a extensão de verdade, rode
 | `npm run icons`                   | Regera os ícones (Pillow)                                    |
 | `npm run package`                 | Gera `monitoramento-consumo-kaggle.zip` pronto para carregar |
 
+## Armazenamento e Google Drive
+
+Os dados ficam em `chrome.storage.local` (10 MB). Quando o uso passa de 80% (ajustável), a extensão pede acesso ao seu Google Drive, cria a pasta **App de Consumo - Kaggle** e guarda ali os JSON com o consumo mais antigo, tirando-o do Chrome depois que o Drive confirma o envio. Só o escopo `drive.file` é usado: a extensão enxerga apenas o que ela mesma criou. Veja [`docs/ARMAZENAMENTO.md`](docs/ARMAZENAMENTO.md) para configurar o login Google.
+
 ## Como funciona
 
 ```text
@@ -115,6 +132,7 @@ src/
   kaggle/       cliente da API, Firestore, parsing e cálculo semanal (puro, testado)
   popup/        interface (HTML, CSS e TypeScript sem framework)
   shared/       formatação e armazenamento
+  storage/      arquivamento do que é antigo e cópia no Google Drive
 tests/          testes unitários
 docs/           arquitetura, API do Kaggle, limites
 scripts/        gerador de ícones
@@ -136,7 +154,7 @@ TypeScript (strict) · Vite + [CRXJS](https://crxjs.dev) · Manifest V3 · Vites
 ## Status e limitações
 
 - **Rotas não documentadas.** Tudo vem de endpoints internos do Kaggle (`/api/i/…`) e de um documento do Firestore usado pelo editor. Eles **podem mudar sem aviso**, e a extensão pode parar de funcionar até ser atualizada. O projeto **não é afiliado ao Kaggle nem ao Google**, e o uso é por sua conta. Confira os termos de uso do Kaggle.
-- **Commits não têm CPU/RAM ao vivo.** O Kaggle só publica esse uso para sessões interativas.
+- **Commits não têm CPU/RAM ao vivo.** O Kaggle só publica esse uso para sessões interativas; para commits, use o repórter (veja acima).
 - **Não há limite diário.** O Kaggle tem cota **semanal** de GPU (30 h) e TPU (20 h); CPU não tem cota.
 - **CPU semanal é estimativa.** Sessões interativas só entram depois que a extensão as viu.
 - **Ainda não validado como extensão instalada:** o envio do cookie de sessão (`SameSite=Strict`) pelo service worker. Se falhar, a alternativa é injetar um script na página do Kaggle (veja [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md)).

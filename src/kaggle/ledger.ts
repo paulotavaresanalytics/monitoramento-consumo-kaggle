@@ -55,6 +55,7 @@ export function updateLedger(
   sessions: Pick<SessionInfo, 'kernelId' | 'kernelRunId' | 'title' | 'type'>[],
   usage: Record<string, ResourceUsage | null>,
   now: Date,
+  maxGapSeconds: number = MAX_GAP_SECONDS,
 ): Ledger {
   const next: Ledger = structuredClone(previous);
 
@@ -84,7 +85,7 @@ export function updateLedger(
     const seconds = (sampleAt.getTime() - new Date(run.lastT).getTime()) / 1000;
     if (!(seconds > 0)) continue;
 
-    const credited = Math.min(seconds, MAX_GAP_SECONDS);
+    const credited = Math.min(seconds, maxGapSeconds);
     const delta: Totals = {
       wallSeconds: credited,
       cpuCoreSeconds: (sample.cpuPct / 100) * credited,

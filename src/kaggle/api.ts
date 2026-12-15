@@ -17,7 +17,7 @@ interface UserResponse {
 }
 
 interface SearchResponse {
-  documents?: { id?: number | string }[];
+  documents?: { id?: number | string; title?: string }[];
 }
 
 interface VersionsResponse {
@@ -27,8 +27,8 @@ interface VersionsResponse {
   }[];
 }
 
-/** Ids dos notebooks do usuário (aba "Your Work"), do mais recente para o mais antigo. */
-export async function fetchMyKernelIds(limit = 100): Promise<number[]> {
+/** Notebooks do usuário (aba "Your Work"), do mais recente para o mais antigo. */
+export async function fetchMyKernels(limit = 100): Promise<{ id: number; title: string }[]> {
   const me = await kaggleCall<UserResponse>('users.UsersService', 'GetCurrentUser');
   if (!me.id) return [];
   const result = await kaggleCall<SearchResponse>(
@@ -52,11 +52,21 @@ export async function fetchMyKernelIds(limit = 100): Promise<number[]> {
       },
     },
   );
-  return (result.documents ?? []).map((d) => Number(d.id)).filter((id) => Number.isFinite(id));
+  return (result.documents ?? [])
+    .map((d) => ({
+      id: Number(d.id),
+      title: typeof d.title === 'string' && d.title ? d.title : `notebook ${d.id}`,
+    }))
+    .filter((d) => Number.isFinite(d.id));
+}
+
+/** Ids dos notebooks do usuário, do mais recente para o mais antigo. */
+export async function fetchMyKernelIds(limit = 100): Promise<number[]> {
+  return (await fetchMyKernels(limit)).map((k) => k.id);
 }
 
 /** Execuções salvas (commits) de um notebook, com o tempo real do worker. */
-export async function fetchCommitRuns(kernelId: number): Promise<CommitRun[]> {
+export async function fetchCommitRuns(kernelId: number, title?: string): Promise<CommitRun[]> {
   const result = await kaggleCall<VersionsResponse>(KERNELS, 'ListKernelVersions', { kernelId });
   const runs: CommitRun[] = [];
   for (const item of result.items ?? []) {
@@ -66,6 +76,7 @@ export async function fetchCommitRuns(kernelId: number): Promise<CommitRun[]> {
       kernelId,
       workerUptimeSeconds: parseSeconds(item.run?.workerUptimeSeconds),
       startedAt,
+      ...(title ? { title } : {}),
     });
   }
   return runs;
