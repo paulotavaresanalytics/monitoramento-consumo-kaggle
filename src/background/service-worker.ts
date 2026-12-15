@@ -1,5 +1,6 @@
 import { fireReminder, REMINDER_LEAD, REMINDER_RESET } from './notify';
 import { refresh } from './refresh';
+import { runStorageGuard } from './storage-guard';
 import { getSettings } from '../shared/storage';
 
 const ALARM = 'kaggle-refresh';
@@ -45,9 +46,16 @@ chrome.notifications.onClicked.addListener((id) => {
 
 // O popup pede uma atualização imediata ao abrir.
 chrome.runtime.onMessage.addListener((message: { type?: string }, _sender, sendResponse) => {
-  if (message?.type !== 'refresh') return false;
-  refresh().then(sendResponse, () => sendResponse(null));
-  return true;
+  if (message?.type === 'refresh') {
+    refresh().then(sendResponse, () => sendResponse(null));
+    return true;
+  }
+  // O usuário clicou em "Conectar ao Google Drive": só aqui a tela de permissão do Google abre.
+  if (message?.type === 'drive-connect') {
+    runStorageGuard(true).then(sendResponse, () => sendResponse(null));
+    return true;
+  }
+  return false;
 });
 
 void ensureAlarm();

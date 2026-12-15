@@ -1,5 +1,5 @@
 import type {
-  CollectorSummary,
+  ConsumptionSummary,
   GroupTotals,
   Kind,
   NotebookTotals,
@@ -41,7 +41,7 @@ function segmented(view: View, onView: (view: View) => void): HTMLElement {
 }
 
 function windowLabel(view: View, window: WindowSummary): string {
-  if (view === 'h24') return 'Soma das últimas 24 horas, atualizada pelo coletor a cada minuto.';
+  if (view === 'h24') return 'Soma das últimas 24 horas, atualizada a cada leitura.';
   const fmt = (ms: number) =>
     new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
   return `Semana da cota: ${fmt(window.start)} a ${fmt(window.end - 1)} (dias em UTC, como o Kaggle).`;
@@ -167,7 +167,7 @@ function notebookRow(nb: NotebookTotals, maxWall: number): HTMLElement {
   );
 }
 
-function groupCard(kind: Kind, view: View, summary: CollectorSummary): HTMLElement {
+function groupCard(kind: Kind, view: View, summary: ConsumptionSummary): HTMLElement {
   const window = summary.windows[view];
   const g = window[kind];
   const notebooks = window.notebooks.filter((n) => n.kind === kind);
@@ -232,7 +232,7 @@ function groupCard(kind: Kind, view: View, summary: CollectorSummary): HTMLEleme
 
 /** Cartões do consumo acumulado: janela, gráfico e os dois grupos separados. */
 export function consumptionCards(
-  summary: CollectorSummary,
+  summary: ConsumptionSummary,
   view: View,
   onView: (view: View) => void,
 ): HTMLElement[] {
@@ -251,18 +251,15 @@ export function consumptionCards(
   const chart = chartCard(view, window);
   if (chart) head.append(chart);
   const notes: string[] = [];
-  if (summary.error) notes.push(`Última coleta falhou: ${summary.error}`);
   if (window.batch.measuredSeconds === 0 && window.batch.runs > 0) {
-    notes.push(
-      'CPU/RAM de commit só aparecem com o repórter dentro do notebook (docs/COLETOR.md).',
-    );
+    notes.push('CPU/RAM de commit não são publicados pelo Kaggle e aparecem como n/d.');
   }
-  if (summary.mode === 'local' && summary.pollSeconds) {
+  if (summary.pollSeconds) {
     const minutes = Math.round(summary.pollSeconds / 60);
     notes.push(
       minutes > 1
-        ? `Modo local: leitura a cada ${minutes} min com o Chrome aberto. CPU/RAM são estimativas (picos entre leituras não aparecem).`
-        : 'Modo local: só conta enquanto este Chrome está aberto.',
+        ? `Leitura a cada ${minutes} min com o Chrome aberto. CPU/RAM são estimativas (picos entre leituras não aparecem).`
+        : 'Só conta enquanto este Chrome está aberto.',
     );
   }
   for (const note of notes) head.append(el('div', { className: 'muted stale', textContent: note }));
@@ -275,7 +272,7 @@ export function consumptionCards(
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 /** Histórico por notebook: uma célula por dia da semana da cota (mais escura = mais uso). */
-function historyCard(summary: CollectorSummary): HTMLElement | null {
+function historyCard(summary: ConsumptionSummary): HTMLElement | null {
   const rows = summary.history;
   if (!rows || rows.length === 0 || !summary.quota?.refreshAt) return null;
   const end = Date.parse(summary.quota.refreshAt);

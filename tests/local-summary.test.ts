@@ -111,7 +111,6 @@ describe('buildLocalSummary', () => {
       retentionHours: 24,
       pollSeconds: 900,
     });
-    expect(summary.mode).toBe('local');
     expect(summary.windows.h24.interactive.cpuCoreSeconds).toBe(1200);
     expect(summary.windows.h24.interactive.wallSeconds).toBe(7200);
     expect(summary.windows.h24.batch.wallSeconds).toBe(7200);

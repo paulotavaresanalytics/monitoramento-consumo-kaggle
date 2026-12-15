@@ -3,15 +3,15 @@ import type { QuotaSnapshot, ResourceUsage, SessionInfo, SessionLimits } from '.
 /**
  * Agregação do consumo em dois grupos separados: sessões **interativas** (CPU/RAM medidos pelo
  * Firestore) e **commits** (execuções salvas: o Kaggle só informa tempo e acelerador). Código puro,
- * usado pelo coletor (Cloudflare Worker) e pela extensão.
+ * usado pela extensão.
  */
 
 export type Kind = 'interactive' | 'batch';
 export type AcceleratorKind = 'cpu' | 'gpu' | 'tpu';
 
-/** Intervalo máximo creditado entre duas leituras do coletor (cron de 1 min + folga). */
+/** Intervalo máximo creditado entre duas leituras (com folga). */
 export const MAX_SAMPLE_GAP_SECONDS = 150;
-/** Dias de execuções mantidos no coletor. */
+/** Dias de execuções mantidos. */
 export const KEEP_RUN_DAYS = 14;
 const DAY_MS = 86_400_000;
 
@@ -213,7 +213,7 @@ export interface CommitVersion {
 export const MATCH_TOLERANCE_MS = 120_000;
 
 /**
- * Junta os commits da lista de versões (tempo real do worker, retroativo) com os que o coletor
+ * Junta os commits da lista de versões (tempo real do worker, retroativo) com os que a extensão
  * viu rodando. O registro ao vivo do mesmo commit sai, para o tempo não contar duas vezes.
  * Commits sem tempo ainda (em andamento) ficam só no registro ao vivo.
  */
@@ -292,8 +292,8 @@ export function notebookDaily(
     .slice(0, limit);
 }
 
-/** Resposta do coletor (`GET /api/summary`). */
-export interface CollectorSummary {
+/** Resumo do consumo acumulado (24 h e semana da cota). */
+export interface ConsumptionSummary {
   version: 1;
   generatedAt: string;
   retentionHours: number;
@@ -307,12 +307,8 @@ export interface CollectorSummary {
   series: { t: number; kind: Kind; cpuPct: number; ramPct: number }[];
   /** Histórico diário por notebook na semana da cota. */
   history?: NotebookDay[];
-  /** `local`: montado pela extensão; `collector`: vindo do Worker. */
-  mode?: 'local' | 'collector';
   /** Intervalo entre leituras no modo local (para avisar que CPU/RAM são estimativas). */
   pollSeconds?: number;
-  /** Última coleta bem-sucedida e último erro, se houver. */
+  /** Quando o resumo foi montado. */
   collectedAt?: string;
-  backfillAt?: string;
-  error?: string;
 }

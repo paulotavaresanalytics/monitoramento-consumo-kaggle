@@ -1,5 +1,3 @@
-import { fetchCollectorSummary } from '../collector/client';
-import type { CollectorSummary } from '../kaggle/aggregate';
 import { fetchCommitRuns, fetchMyKernels, fetchQuota, fetchSessions } from '../kaggle/api';
 import { DEFAULT_IDLE, evaluateIdle, idleMessage } from '../kaggle/alerts';
 import { creditSample, type CommitVersion } from '../kaggle/aggregate';
@@ -20,6 +18,7 @@ import { estimateWeeklyCpu, updateInteractiveLog, weekWindow } from '../kaggle/w
 import { getSettings, getStored, setStored } from '../shared/storage';
 import { updateBadge } from './badge';
 import { notify, syncReminderAlarms } from './notify';
+import { runStorageGuard } from './storage-guard';
 
 const COMMIT_CACHE_MS = 15 * 60 * 1000;
 const MAX_NOTEBOOKS = 40;
@@ -64,25 +63,6 @@ async function loadCommitRuns(now: Date): Promise<CommitRun[]> {
   const runs = lists.flat();
   await setStored('commitCache', { computedAt: now.toISOString(), runs });
   return runs;
-}
-
-/** Lê o coletor (se configurado) e guarda o resultado; nunca lança. */
-async function loadCollector(
-  settings: Awaited<ReturnType<typeof getSettings>>,
-  now: Date,
-): Promise<CollectorSummary | null> {
-  if (!settings.collectorUrl) return null;
-  try {
-    const summary = await fetchCollectorSummary(settings.collectorUrl, settings.collectorToken);
-    await setStored('collector', summary);
-    await setStored('collectorStatus', { ok: true, at: now.toISOString() });
-    return summary;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error('[kaggle-monitor] coletor:', message);
-    await setStored('collectorStatus', { ok: false, at: now.toISOString(), error: message });
-    return (await getStored('collector')) ?? null;
-  }
 }
 
 const RETENTION_MS = 24 * 3_600_000;
@@ -187,13 +167,13 @@ async function updateLocal(
     }
   }
   if (data.quota?.refreshAt) await syncReminderAlarms(data.quota.refreshAt, settings);
+  await runStorageGuard(false).catch((e) => console.error('[kaggle-monitor] armazenamento:', e));
 }
 
 async function run(): Promise<Snapshot> {
   const now = new Date();
   const settings = await getSettings();
   const previous = await getStored('snapshot');
-  const collectorPromise = loadCollector(settings, now);
 
   try {
     const [quota, { sessions, limits }] = await Promise.all([fetchQuota(), fetchSessions()]);
@@ -224,15 +204,10 @@ async function run(): Promise<Snapshot> {
     await setStored('interactiveLog', log);
 
     let weeklyCpu = previous?.weeklyCpu;
-    const commits =
-      settings.weeklyCpu || !settings.collectorUrl
-        ? await loadCommitRuns(now).catch(() => null)
-        : null;
-    if (!settings.collectorUrl) {
-      await updateLocal(settings, now, { quota, limits, sessions, usage, commits }).catch((e) =>
-        console.error('[kaggle-monitor] modo local:', e),
-      );
-    }
+    const commits = await loadCommitRuns(now).catch(() => null);
+    await updateLocal(settings, now, { quota, limits, sessions, usage, commits }).catch((e) =>
+      console.error('[kaggle-monitor] consumo acumulado:', e),
+    );
     if (settings.weeklyCpu) {
       if (commits) {
         weeklyCpu =
@@ -242,7 +217,6 @@ async function run(): Promise<Snapshot> {
       weeklyCpu = undefined;
     }
 
-    await collectorPromise;
     const snapshot: Snapshot = {
       updatedAt: now.toISOString(),
       quota,
@@ -259,21 +233,6 @@ async function run(): Promise<Snapshot> {
     return snapshot;
   } catch (error) {
     console.error('[kaggle-monitor] falha ao atualizar:', error);
-    // Sem login do Kaggle neste Chrome, o coletor ainda mostra cota e sessões.
-    const collector = await collectorPromise;
-    if (collector?.quota) {
-      const fallback: Snapshot = {
-        updatedAt: collector.collectedAt ?? collector.generatedAt,
-        quota: collector.quota,
-        ...(collector.limits ? { limits: collector.limits } : {}),
-        sessions: collector.sessions,
-        usage: collector.live,
-        ...(previous?.weeklyCpu ? { weeklyCpu: previous.weeklyCpu } : {}),
-      };
-      await setStored('snapshot', fallback);
-      await updateBadge(fallback);
-      return fallback;
-    }
     const snapshot: Snapshot = {
       sessions: previous?.sessions ?? [],
       usage: previous?.usage ?? {},

@@ -22,14 +22,14 @@ Extensão do Google Chrome que mostra, na barra do navegador, **quanto você já
 
 O ícone da extensão exibe as horas de GPU que restam (verde, âmbar ou vermelho conforme a proporção).
 
-### Consumo acumulado, interativas x commits (coletor)
+### Consumo acumulado, interativas x commits
 
-Com o **coletor** ligado (um Cloudflare Worker gratuito na sua conta, veja [`docs/COLETOR.md`](docs/COLETOR.md)), o consumo é acompanhado **mesmo com o Chrome fechado** e o popup mostra, em janelas de **24 h** e da **semana da cota**, dois grupos separados:
+O popup mostra, em janelas de **24 h** e da **semana da cota**, dois grupos separados:
 
 - **Sessões interativas**: CPU e RAM medidos, mais tempo com GPU/TPU.
-- **Commits**: tempo real do worker (inclusive de dias anteriores, pelo histórico de versões) e tempo com GPU/TPU. CPU/RAM de commit só existem com o [repórter](docs/COLETOR.md#repórter-de-cpu-e-ram-nos-commits) dentro do notebook; sem ele aparecem como "n/d", porque o Kaggle não publica esse dado.
+- **Commits**: tempo real do worker do Kaggle (inclusive de dias anteriores, pelo histórico de versões) e tempo com GPU/TPU. CPU/RAM de commit aparecem como "n/d", porque o Kaggle não publica esse dado.
 
-Sem coletor, tudo continua funcionando só enquanto o Chrome está aberto (modo local abaixo).
+Tudo é calculado dentro da extensão e só avança enquanto o Chrome está aberto.
 
 ### Layout do popup
 
@@ -57,9 +57,9 @@ Detalhes de comportamento:
 - O histórico do gráfico fica em `chrome.storage.local` (no máximo 40 leituras por sessão) e some quando a sessão termina.
 - O service worker registra no console (`chrome://extensions` → "service worker") uma linha por atualização e os erros, com o prefixo `[kaggle-monitor]`.
 
-## Modo local, avisos e despertador
+## Segundo plano, avisos e despertador
 
-Sem coletor, a extensão lê o Kaggle em segundo plano (padrão: a cada 15 min, ajustável em **Segundo plano e avisos**) e monta o consumo acumulado sozinha. Isso só funciona com o Chrome aberto; o alarme do Chrome não tem limite máximo de intervalo, e o mínimo é 30 s. O mesmo painel avisa quando uma sessão interativa está parada, lembra do reinício da cota (alarme em horário exato) e mostra o uso por notebook ao longo da semana.
+A extensão lê o Kaggle em segundo plano (padrão: a cada 15 min, ajustável em **Segundo plano e avisos**) e monta o consumo acumulado sozinha. Isso só funciona com o Chrome aberto; o alarme do Chrome não tem limite máximo de intervalo, e o mínimo é 30 s. O mesmo painel avisa quando uma sessão interativa está parada, lembra do reinício da cota (alarme em horário exato) e mostra o uso por notebook ao longo da semana.
 
 ## Instalação (desenvolvimento)
 
@@ -98,8 +98,10 @@ O Chrome não roda dentro do Codespace. Para testar a extensão de verdade, rode
 | `npm run lint` / `npm run format` | ESLint / Prettier                                            |
 | `npm run icons`                   | Regera os ícones (Pillow)                                    |
 | `npm run package`                 | Gera `monitoramento-consumo-kaggle.zip` pronto para carregar |
-| `npm run worker:dev`              | Coletor local (`wrangler dev`) para testar                   |
-| `npm run worker:deploy`           | Publica o coletor na sua conta da Cloudflare                 |
+
+## Armazenamento e Google Drive
+
+Os dados ficam em `chrome.storage.local` (10 MB). Quando o uso passa de 80% (ajustável), a extensão pede acesso ao seu Google Drive, cria a pasta **App de Consumo - Kaggle** e guarda ali os JSON com o consumo mais antigo, tirando-o do Chrome depois que o Drive confirma o envio. Só o escopo `drive.file` é usado: a extensão enxerga apenas o que ela mesma criou. Veja [`docs/ARMAZENAMENTO.md`](docs/ARMAZENAMENTO.md) para configurar o login Google.
 
 ## Como funciona
 
@@ -130,8 +132,7 @@ src/
   kaggle/       cliente da API, Firestore, parsing e cálculo semanal (puro, testado)
   popup/        interface (HTML, CSS e TypeScript sem framework)
   shared/       formatação e armazenamento
-  collector/    cliente do coletor (leitura do resumo)
-worker/         coletor (Cloudflare Worker + D1): coleta, backfill de commits, API
+  storage/      arquivamento do que é antigo e cópia no Google Drive
 tests/          testes unitários
 docs/           arquitetura, API do Kaggle, limites
 scripts/        gerador de ícones

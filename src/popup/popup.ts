@@ -1,5 +1,4 @@
-import { fetchCollectorSummary, normalizeCollectorUrl } from '../collector/client';
-import type { CollectorSummary } from '../kaggle/aggregate';
+import type { ConsumptionSummary } from '../kaggle/aggregate';
 import { CPU_CORES } from '../kaggle/history';
 import { summarizeWeek, type Ledger } from '../kaggle/ledger';
 import type {
@@ -29,6 +28,7 @@ import {
 } from '../shared/storage';
 import { areaChart, barChart, calendar, COLORS, donut } from './charts';
 import type { HealthWarning } from '../kaggle/health';
+import { EMPTY_DRIVE, type DriveState } from '../storage/guard';
 import { consumptionCards, type View } from './consumption';
 import { bar, el, usageTone } from './dom';
 
@@ -44,12 +44,14 @@ let snapshot: Snapshot | undefined;
 let history: Record<string, HistoryPoint[]> = {};
 let ledger: Ledger = {};
 let settings: Settings = DEFAULT_SETTINGS;
-let collector: CollectorSummary | undefined;
-let localSummary: CollectorSummary | undefined;
+let localSummary: ConsumptionSummary | undefined;
 let health: HealthWarning[] = [];
-let collectorStatus: { ok: boolean; at: string; error?: string } | undefined;
+let driveState: DriveState = EMPTY_DRIVE;
+let usedBytes = 0;
+let quotaBytes = 10 * 1024 * 1024;
+let driveMessage = '';
+let driveBusy = false;
 let view: View = 'h24';
-let testMessage = '';
 
 const secondsSince = (iso: string) => (Date.now() - new Date(iso).getTime()) / 1000;
 
@@ -406,30 +408,89 @@ function goalInput(): HTMLElement {
 }
 
 function statusChip(): HTMLElement {
-  if (!settings.collectorUrl) {
-    const minutes = Math.round(settings.pollMinutes);
-    return el('span', {
-      className: 'status-chip',
-      textContent: `local · a cada ${minutes} min`,
-    });
+  const minutes = Math.round(settings.pollMinutes);
+  return el('span', { className: 'status-chip', textContent: `a cada ${minutes} min` });
+}
+
+async function loadUsage(): Promise<void> {
+  usedBytes = await chrome.storage.local.getBytesInUse(null);
+  quotaBytes = chrome.storage.local.QUOTA_BYTES || quotaBytes;
+}
+
+async function connectDrive(): Promise<void> {
+  driveBusy = true;
+  driveMessage = 'Aguardando a permissão do Google…';
+  render();
+  const outcome = (await chrome.runtime
+    .sendMessage({ type: 'drive-connect' })
+    .catch(() => null)) as { kind?: string; message?: string; fileName?: string } | null;
+  driveBusy = false;
+  if (!outcome) driveMessage = 'Não consegui falar com a extensão. Tente de novo.';
+  else if (outcome.kind === 'archived') driveMessage = `Enviado para o Drive: ${outcome.fileName}`;
+  else if (outcome.kind === 'failed') driveMessage = outcome.message ?? 'Falha ao enviar ao Drive.';
+  else if (outcome.kind === 'needs-auth') driveMessage = 'A permissão do Google não foi concedida.';
+  else driveMessage = 'Drive conectado. Nada antigo para enviar agora.';
+  await loadUsage();
+  render();
+}
+
+/** Espaço usado no Chrome e a cópia no Google Drive (pasta "App de Consumo - Kaggle"). */
+function storageCard(): HTMLElement {
+  const percent = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
+  const tone = percent >= 95 ? 'bad' : percent >= settings.storageLimitPercent ? 'warn' : 'ok';
+  const children: (HTMLElement | false)[] = [
+    el('div', {
+      className: 'muted',
+      textContent: `${formatBytes(usedBytes)} de ${formatBytes(quotaBytes)} no Chrome (${percent.toFixed(1)}%). Ao passar de ${settings.storageLimitPercent}%, o histórico antigo vai para o seu Google Drive.`,
+    }),
+    bar(percent, tone),
+  ];
+  if (driveState.needsAuth) {
+    children.push(
+      el('div', {
+        className: 'banner',
+        textContent: 'O limite chegou. Autorize o Google Drive para guardar o histórico antigo.',
+      }),
+    );
   }
-  if (collectorStatus && !collectorStatus.ok) {
-    return el('span', {
-      className: 'status-chip bad',
-      textContent: 'coletor com erro',
-      title: collectorStatus.error ?? '',
-    });
+  if (driveState.lastArchiveAt) {
+    children.push(
+      el('div', {
+        className: 'muted',
+        textContent: `${driveState.files} arquivo(s) no Drive. Último: ${driveState.lastFileName ?? ''} (${formatClock(new Date(driveState.lastArchiveAt))})`,
+      }),
+    );
   }
-  const at = collector?.collectedAt ? secondsSince(collector.collectedAt) : null;
-  return el('span', {
-    className: 'status-chip ok',
-    textContent: at === null ? 'coletor' : `coletor · ${formatAge(at)}`,
+  if (driveState.folderId) {
+    children.push(
+      el('a', {
+        className: 'link-button',
+        href: `https://drive.google.com/drive/folders/${encodeURIComponent(driveState.folderId)}`,
+        target: '_blank',
+        textContent: 'Abrir a pasta no Drive',
+      }),
+    );
+  }
+  const button = el('button', {
+    type: 'button',
+    className: 'link-button',
+    textContent: driveState.folderId ? 'Arquivar agora no Drive' : 'Conectar ao Google Drive',
   });
+  button.disabled = driveBusy;
+  button.addEventListener('click', () => void connectDrive());
+  children.push(button);
+  if (driveMessage) children.push(el('div', { className: 'muted', textContent: driveMessage }));
+  if (driveState.lastError && !driveMessage) {
+    children.push(el('div', { className: 'muted stale', textContent: driveState.lastError }));
+  }
+  children.push(booleanToggle('Permitir cópia no Google Drive', 'driveBackup'));
+  children.push(numberField('Limite do armazenamento (%)', 'storageLimitPercent', 20, 95));
+  return card('Armazenamento', ...children);
 }
 
 function numberField(
   label: string,
-  key: 'idleMinutes' | 'idleCpuPercent' | 'reminderLeadHours',
+  key: 'idleMinutes' | 'idleCpuPercent' | 'reminderLeadHours' | 'storageLimitPercent',
   min: number,
   max: number,
 ): HTMLElement {
@@ -446,7 +507,10 @@ function numberField(
   return el('label', { className: 'goal' }, el('span', { textContent: label }), input);
 }
 
-function booleanToggle(label: string, key: 'idleAlert' | 'resetReminder'): HTMLElement {
+function booleanToggle(
+  label: string,
+  key: 'idleAlert' | 'resetReminder' | 'driveBackup',
+): HTMLElement {
   const input = el('input', { type: 'checkbox' });
   input.checked = settings[key];
   input.addEventListener('change', () => {
@@ -488,59 +552,6 @@ function monitorOptions(): HTMLElement {
   );
 }
 
-function collectorOptions(): HTMLElement {
-  const url = el('input', { type: 'url' });
-  url.placeholder = 'https://kaggle-monitor-collector.seu-usuario.workers.dev';
-  url.value = settings.collectorUrl;
-  url.autocomplete = 'off';
-  const token = el('input', { type: 'password' });
-  token.placeholder = 'READ_TOKEN';
-  token.value = settings.collectorToken;
-  token.autocomplete = 'off';
-  const message = el('span', { className: 'muted', textContent: testMessage });
-
-  const save = el('button', { type: 'button', textContent: 'Salvar e testar' });
-  save.addEventListener('click', () => {
-    const origin = normalizeCollectorUrl(url.value);
-    if (url.value.trim() && !origin) {
-      testMessage = 'Endereço inválido: use https://…';
-      render();
-      return;
-    }
-    settings = { ...settings, collectorUrl: origin ?? '', collectorToken: token.value.trim() };
-    testMessage = 'Testando…';
-    void setStored('settings', settings)
-      .then(async () => {
-        if (!origin) {
-          collector = undefined;
-          testMessage = 'Coletor desligado.';
-          return;
-        }
-        await fetchCollectorSummary(origin, settings.collectorToken);
-        testMessage = 'Conectado.';
-        requestRefresh();
-      })
-      .catch((error: unknown) => {
-        testMessage = error instanceof Error ? error.message : String(error);
-      })
-      .finally(() => render());
-  });
-
-  return el(
-    'section',
-    { className: 'card' },
-    el('div', { className: 'card-head' }, el('h2', { textContent: 'Coletor (Cloudflare)' })),
-    el('div', {
-      className: 'muted',
-      textContent:
-        'Roda 24 h por dia, sem o Chrome. A senha fica só neste navegador e vai apenas ao seu coletor.',
-    }),
-    el('label', { className: 'field' }, el('span', { textContent: 'Endereço' }), url),
-    el('label', { className: 'field' }, el('span', { textContent: 'Senha de leitura' }), token),
-    el('div', { className: 'field-actions' }, save, message),
-  );
-}
-
 function render(): void {
   // Não redesenha enquanto você digita em um campo de texto (apagaria o que foi escrito).
   const focused = document.activeElement;
@@ -578,7 +589,7 @@ function render(): void {
     children.push(banner);
   }
 
-  const summary = collector ?? localSummary;
+  const summary = localSummary;
   for (const warning of health) {
     children.push(
       el(
@@ -647,7 +658,7 @@ function render(): void {
       goalInput(),
     ),
     monitorOptions(),
-    collectorOptions(),
+    storageCard(),
     el(
       'footer',
       {},
@@ -670,10 +681,10 @@ async function init(): Promise<void> {
   snapshot = await getStored('snapshot');
   history = (await getStored('history')) ?? {};
   ledger = (await getStored('ledger')) ?? {};
-  collector = await getStored('collector');
   localSummary = await getStored('localSummary');
   health = (await getStored('health')) ?? [];
-  collectorStatus = await getStored('collectorStatus');
+  driveState = (await getStored('drive')) ?? EMPTY_DRIVE;
+  await loadUsage();
   render();
   requestRefresh();
 
@@ -685,13 +696,12 @@ async function init(): Promise<void> {
     }
     if (changes.ledger) ledger = (changes.ledger.newValue as Ledger | undefined) ?? {};
     if (changes.localSummary) {
-      localSummary = changes.localSummary.newValue as CollectorSummary | undefined;
+      localSummary = changes.localSummary.newValue as ConsumptionSummary | undefined;
     }
+    if (changes.drive)
+      driveState = (changes.drive.newValue as DriveState | undefined) ?? EMPTY_DRIVE;
+    void loadUsage();
     if (changes.health) health = (changes.health.newValue as HealthWarning[] | undefined) ?? [];
-    if (changes.collector) collector = changes.collector.newValue as CollectorSummary | undefined;
-    if (changes.collectorStatus) {
-      collectorStatus = changes.collectorStatus.newValue as typeof collectorStatus;
-    }
     if (changes.settings)
       settings = { ...DEFAULT_SETTINGS, ...(changes.settings.newValue as Partial<Settings>) };
     render();

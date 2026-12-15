@@ -25,11 +25,23 @@ export default defineManifest({
   },
   // Só o necessário: cookies para ler o XSRF-TOKEN do Kaggle, alarms para atualizar sozinho e
   // para o despertador da cota, storage para guardar o último resultado e notifications para os
-  // avisos (sessão parada e reinício da cota).
-  permissions: ['alarms', 'storage', 'cookies', 'notifications'],
+  // avisos (sessão parada e reinício da cota) e identity para entrar no Google Drive.
+  permissions: ['alarms', 'storage', 'cookies', 'notifications', 'identity'],
   host_permissions: [
     'https://www.kaggle.com/*',
     'https://identitytoolkit.googleapis.com/*',
     'https://firestore.googleapis.com/*',
+    'https://www.googleapis.com/*',
   ],
+  // Backup no Google Drive quando o armazenamento do Chrome enche. O ID do cliente OAuth vem da
+  // variável GOOGLE_OAUTH_CLIENT_ID na hora do build (veja docs/ARMAZENAMENTO.md); sem ele o
+  // backup fica indisponível, mas o resto da extensão funciona igual.
+  oauth2: {
+    client_id:
+      process.env.GOOGLE_OAUTH_CLIENT_ID ??
+      'CONFIGURE-GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com',
+    scopes: ['https://www.googleapis.com/auth/drive.file'],
+  },
+  // Chave pública opcional para o ID da extensão ficar fixo (necessário para o cliente OAuth).
+  ...(process.env.EXTENSION_PUBLIC_KEY ? { key: process.env.EXTENSION_PUBLIC_KEY } : {}),
 });

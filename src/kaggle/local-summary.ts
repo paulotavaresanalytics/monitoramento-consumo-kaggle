@@ -4,7 +4,7 @@ import {
   kindOf,
   mergeCommitRuns,
   notebookDaily,
-  type CollectorSummary,
+  type ConsumptionSummary,
   type CommitVersion,
   type Kind,
   type MeasuredUsage,
@@ -14,7 +14,7 @@ import type { Ledger } from './ledger';
 import type { QuotaSnapshot, ResourceUsage, SessionInfo, SessionLimits } from './types';
 
 /**
- * Resumo montado dentro da extensão (sem coletor): mesma forma da resposta do Worker, a partir
+ * Resumo montado dentro da extensão, a partir
  * das execuções vistas, dos commits da lista de versões e das leituras de CPU/RAM guardadas.
  * Só enxerga o que acontece com o Chrome aberto; commits antigos chegam pelo histórico de versões.
  */
@@ -174,7 +174,7 @@ function addMeasured(
   map.set(key, item);
 }
 
-export function buildLocalSummary(input: LocalSummaryInput): CollectorSummary {
+export function buildLocalSummary(input: LocalSummaryInput): ConsumptionSummary {
   const { now } = input;
   const runs = Object.values(input.runs);
   const refreshAt = input.quota?.refreshAt ? Date.parse(input.quota.refreshAt) : NaN;
@@ -230,7 +230,6 @@ export function buildLocalSummary(input: LocalSummaryInput): CollectorSummary {
       .sort((a, b) => a.t - b.t)
       .map((p) => ({ t: p.t, kind: p.kind, cpuPct: p.cpu / p.w, ramPct: p.ram / p.w })),
     history: notebookDaily(runs, weekStart, 7, now),
-    mode: 'local',
     pollSeconds: input.pollSeconds,
     collectedAt: new Date(now).toISOString(),
   };

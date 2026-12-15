@@ -294,7 +294,7 @@ footer a {
   color: var(--navy);
 }
 
-/* ---- Consumo acumulado (coletor) ---- */
+/* ---- Consumo acumulado ---- */
 :root {
   --interactive: #3b6fd8;
   --batch: #d9480f;

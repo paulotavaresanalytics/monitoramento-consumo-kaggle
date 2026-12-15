@@ -4,9 +4,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
-### Adicionado (modo local, avisos e despertador)
+### Adicionado (armazenamento e Google Drive)
 
-- **Modo local**: o painel "Consumo acumulado" (24 h e semana, interativas e commits separados) funciona sem coletor, montado dentro da extensão com o Chrome aberto. Commits vêm do histórico de versões do Kaggle.
+- **Backup no Google Drive**: quando o `chrome.storage.local` passa do limite (80% por padrão), a extensão pede acesso ao Drive, cria a pasta "App de Consumo - Kaggle" e guarda os JSON do consumo antigo; só depois do envio confirmado o dado sai do Chrome. Cartão "Armazenamento" no painel, com o uso, o botão de conectar/arquivar e o atalho para a pasta.
+- Permissões novas: `identity` e acesso a `www.googleapis.com` (escopo `drive.file`). Veja `docs/ARMAZENAMENTO.md`.
+
+### Removido
+
+- Tudo do Cloudflare (Worker, D1, opção "Coletor", repórter em Python, dependências `wrangler` e `@cloudflare/workers-types`). O consumo acumulado agora é calculado só dentro da extensão.
+
+### Adicionado (avisos e despertador)
+
+- O painel "Consumo acumulado" é montado dentro da extensão com o Chrome aberto. Commits vêm do histórico de versões do Kaggle.
 - **Leitura em segundo plano a cada 15 min** por padrão (opção de 1 a 60 min). Com intervalos grandes CPU/RAM são estimativas, e o painel avisa.
 - **Alerta de sessão parada**: notificação quando uma sessão interativa fica abaixo de X % de CPU (e GPU, se houver acelerador) por Y minutos.
 - **Despertador da cota**: alarmes em horário exato avisam N horas antes de a cota reiniciar (com o que sobra de GPU/TPU) e no reinício.
@@ -14,13 +23,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 - **Aviso de rota mudada**: se a cota ou os limites vierem vazios, o painel mostra um alerta com atalho para abrir uma issue.
 - Nova permissão `notifications`.
 
-### Adicionado (coletor e consumo acumulado)
+### Adicionado (consumo acumulado)
 
-- **Coletor** em Cloudflare Worker + D1 (`worker/`): acompanha cota, sessões e uso ao vivo a cada minuto sem o Chrome aberto, reconstrói o histórico de commits (retroativo) e guarda 24 h de leituras detalhadas (configurável).
 - Popup com **Consumo acumulado** em 24 h e na semana da cota, com **sessões interativas e commits separados** (CPU, RAM, GPU e TPU), gráfico de horas empilhadas e lista por notebook.
-- Opção **Coletor (Cloudflare)** no popup; se o login do Kaggle faltar neste Chrome, cota e sessões vêm do coletor.
-- **Repórter** (`scripts/kaggle_reporter.py`) para medir CPU e RAM de commits de dentro do notebook.
-- Documentação em `docs/COLETOR.md`.
 
 ### Alterado
 
